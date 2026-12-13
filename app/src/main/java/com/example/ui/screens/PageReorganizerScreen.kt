@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,8 +54,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.OutputFileActionsCard
 import com.example.ui.components.PageThumbnailCard
 import com.example.viewmodel.PdfViewModel
+import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,7 +73,9 @@ fun PageReorganizerScreen(
     val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
     val lastExported by viewModel.lastExportedDocument.collectAsStateWithLifecycle()
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var exportedInSession by androidx.compose.runtime.mutableStateOf(false)
 
     val pdfPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -145,7 +151,10 @@ fun PageReorganizerScreen(
                     }
 
                     Button(
-                        onClick = { viewModel.exportReorganizedPdf() },
+                        onClick = {
+                            exportedInSession = true
+                            viewModel.exportReorganizedPdf()
+                        },
                         enabled = !isProcessing && pages.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary
@@ -215,6 +224,21 @@ fun PageReorganizerScreen(
                 contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (exportedInSession && !isProcessing && lastExported != null) {
+                    val outFile = File(lastExported!!.filePath)
+                    if (outFile.exists()) {
+                        item {
+                            OutputFileActionsCard(
+                                file = outFile,
+                                title = "Reorganized PDF Saved",
+                                subtitle = "${outFile.name} • ${lastExported!!.pageCount} page(s) • ${lastExported!!.fileSizeFormatted}",
+                                onOpen = { onNavigateToViewer(outFile.absolutePath) },
+                                onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                            )
+                        }
+                    }
+                }
+
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),

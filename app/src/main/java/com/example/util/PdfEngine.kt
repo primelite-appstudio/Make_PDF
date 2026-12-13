@@ -78,6 +78,56 @@ object PdfEngine {
     private const val A4_WIDTH = 595
     private const val A4_HEIGHT = 842
 
+    fun getPageDimensions(sizeName: String, isLandscape: Boolean): Pair<Int, Int> {
+        val (baseW, baseH) = when (sizeName) {
+            "US Letter" -> Pair(612, 792)
+            "US Legal" -> Pair(612, 1008)
+            "A3" -> Pair(842, 1191)
+            "A5" -> Pair(420, 595)
+            else -> Pair(595, 842) // A4 default
+        }
+        return if (isLandscape) Pair(baseH, baseW) else Pair(baseW, baseH)
+    }
+
+    fun drawPaperBackground(canvas: Canvas, width: Int, height: Int, options: PageFormatOptions) {
+        val bgColor = parseColor(options.paperColorHex)
+        canvas.drawColor(bgColor)
+
+        when (options.paperStyle) {
+            "Ruled", "Ruled Lines" -> {
+                val linePaint = Paint().apply {
+                    color = Color.parseColor("#93C5FD")
+                    strokeWidth = 1f
+                    alpha = 110
+                }
+                val margin = options.marginPt.toFloat().coerceAtLeast(16f)
+                var y = margin + 36f
+                while (y < height - margin) {
+                    canvas.drawLine(margin, y, width - margin, y, linePaint)
+                    y += 24f
+                }
+            }
+            "Grid", "Graph Grid" -> {
+                val gridPaint = Paint().apply {
+                    color = Color.parseColor("#94A3B8")
+                    strokeWidth = 0.8f
+                    alpha = 70
+                }
+                val margin = options.marginPt.toFloat().coerceAtLeast(16f)
+                var x = margin
+                while (x < width - margin) {
+                    canvas.drawLine(x, margin, x, height - margin, gridPaint)
+                    x += 20f
+                }
+                var y = margin
+                while (y < height - margin) {
+                    canvas.drawLine(margin, y, width - margin, y, gridPaint)
+                    y += 20f
+                }
+            }
+        }
+    }
+
     suspend fun generatePdfFromText(
         context: Context,
         title: String,
@@ -87,9 +137,8 @@ object PdfEngine {
     ): Int = withContext(Dispatchers.IO) {
         val pdfDocument = PdfDocument()
 
-        val pageWidth = if (options.isLandscape) A4_HEIGHT else A4_WIDTH
-        val pageHeight = if (options.isLandscape) A4_WIDTH else A4_HEIGHT
-        val margin = options.marginPt.coerceIn(12, 108)
+        val (pageWidth, pageHeight) = getPageDimensions(options.pageSizeName, options.isLandscape)
+        val margin = options.marginPt.coerceIn(0, 108)
 
         val printableWidth = (pageWidth - 2 * margin).coerceAtLeast(200)
         val printableHeight = (pageHeight - 2 * margin - 60).coerceAtLeast(300)
@@ -146,12 +195,21 @@ object PdfEngine {
             val page = pdfDocument.startPage(pageInfo)
             val canvas = page.canvas
 
-            // Fill background
-            canvas.drawColor(parseColor(options.paperColorHex))
+            // Fill background & paper style
+            drawPaperBackground(canvas, pageWidth, pageHeight, options)
 
             // Draw Watermark if present
             if (options.watermarkText.isNotBlank()) {
-                drawWatermark(canvas, pageWidth, pageHeight, options.watermarkText, options.watermarkOpacity)
+                drawWatermark(
+                    canvas = canvas,
+                    width = pageWidth,
+                    height = pageHeight,
+                    text = options.watermarkText,
+                    opacity = options.watermarkOpacity,
+                    fontSize = options.watermarkFontSize,
+                    colorHex = options.watermarkColorHex,
+                    isTiled = options.watermarkTiled
+                )
             }
 
             // Draw Header
@@ -247,7 +305,16 @@ object PdfEngine {
 
             // Watermark if explicitly requested
             if (options.watermarkText.isNotBlank()) {
-                drawWatermark(canvas, imgWidth, imgHeight, options.watermarkText, options.watermarkOpacity)
+                drawWatermark(
+                    canvas = canvas,
+                    width = imgWidth,
+                    height = imgHeight,
+                    text = options.watermarkText,
+                    opacity = options.watermarkOpacity,
+                    fontSize = options.watermarkFontSize,
+                    colorHex = options.watermarkColorHex,
+                    isTiled = options.watermarkTiled
+                )
             }
 
             pdfDocument.finishPage(page)
@@ -330,8 +397,7 @@ object PdfEngine {
         outputFile: File
     ): Int = withContext(Dispatchers.IO) {
         val pdfDocument = PdfDocument()
-        val pageWidth = if (options.isLandscape) A4_HEIGHT else A4_WIDTH
-        val pageHeight = if (options.isLandscape) A4_WIDTH else A4_HEIGHT
+        val (pageWidth, pageHeight) = getPageDimensions(options.pageSizeName, options.isLandscape)
 
         var pageCount = 0
 
@@ -341,7 +407,7 @@ object PdfEngine {
             val page = pdfDocument.startPage(pageInfo)
             val canvas = page.canvas
 
-            canvas.drawColor(parseColor(options.paperColorHex))
+            drawPaperBackground(canvas, pageWidth, pageHeight, options)
 
             if (item.isBlankPage || item.bitmapPath == null) {
                 // Draw blank page content with text
@@ -379,7 +445,16 @@ object PdfEngine {
 
             // Watermark
             if (options.watermarkText.isNotBlank()) {
-                drawWatermark(canvas, pageWidth, pageHeight, options.watermarkText, options.watermarkOpacity)
+                drawWatermark(
+                    canvas = canvas,
+                    width = pageWidth,
+                    height = pageHeight,
+                    text = options.watermarkText,
+                    opacity = options.watermarkOpacity,
+                    fontSize = options.watermarkFontSize,
+                    colorHex = options.watermarkColorHex,
+                    isTiled = options.watermarkTiled
+                )
             }
 
             pdfDocument.finishPage(page)
@@ -528,26 +603,63 @@ object PdfEngine {
         exportedFiles
     }
 
-    private fun drawWatermark(
+    fun drawWatermark(
         canvas: Canvas,
         width: Int,
         height: Int,
         text: String,
-        opacity: Float
+        opacity: Float,
+        fontSize: Float = 48f,
+        colorHex: String = "#EF4444",
+        isTiled: Boolean = true
     ) {
+        if (text.isBlank()) return
+        val parsedColor = parseColor(colorHex)
         val paint = Paint().apply {
             isAntiAlias = true
-            textSize = 36f
-            color = Color.GRAY
+            textSize = fontSize
+            color = parsedColor
             alpha = (opacity * 255).toInt().coerceIn(10, 255)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.save()
-        canvas.rotate(-35f, width / 2f, height / 2f)
-        val bounds = Rect()
-        paint.getTextBounds(text, 0, text.length, bounds)
-        canvas.drawText(text, (width - bounds.width()) / 2f, (height + bounds.height()) / 2f, paint)
-        canvas.restore()
+
+        if (isTiled) {
+            // Spread out on every part of the page in many watermarks
+            canvas.save()
+            canvas.rotate(-35f, width / 2f, height / 2f)
+            val bounds = Rect()
+            paint.getTextBounds(text, 0, text.length, bounds)
+            val textWidth = (bounds.width() + 80).coerceAtLeast(140)
+            val textHeight = (bounds.height() + 90).coerceAtLeast(80)
+
+            val maxDim = maxOf(width, height) * 2
+            val startX = -maxDim / 2
+            val endX = maxDim
+            val startY = -maxDim / 2
+            val endY = maxDim
+
+            var y = startY
+            var rowIdx = 0
+            while (y < endY) {
+                val rowOffset = if (rowIdx % 2 == 1) textWidth / 2 else 0
+                var x = startX + rowOffset
+                while (x < endX) {
+                    canvas.drawText(text, x.toFloat(), y.toFloat(), paint)
+                    x += textWidth + 80
+                }
+                y += textHeight + 70
+                rowIdx++
+            }
+            canvas.restore()
+        } else {
+            // Single large centered watermark
+            canvas.save()
+            canvas.rotate(-35f, width / 2f, height / 2f)
+            val bounds = Rect()
+            paint.getTextBounds(text, 0, text.length, bounds)
+            canvas.drawText(text, (width - bounds.width()) / 2f, (height + bounds.height()) / 2f, paint)
+            canvas.restore()
+        }
     }
 
     private fun loadBitmapFromUri(context: Context, uri: Uri): Bitmap? {
@@ -716,19 +828,51 @@ object PdfEngine {
                     }
                 }
 
-                // Draw Text Stamps / Electronic Signatures
+                // Draw Redactions (blackout or whiteout boxes)
+                for (redact in pageAnnotation.redactions) {
+                    val rLeft = redact.leftRatio * page.width
+                    val rTop = redact.topRatio * page.height
+                    val rRight = redact.rightRatio * page.width
+                    val rBottom = redact.bottomRatio * page.height
+
+                    val redactPaint = Paint().apply {
+                        color = if (redact.isBlackout) Color.BLACK else Color.WHITE
+                        style = Paint.Style.FILL
+                    }
+                    canvas.drawRect(rLeft, rTop, rRight, rBottom, redactPaint)
+                }
+
+                // Draw Text Stamps / Electronic Signatures / Text Box Overlays
                 for (stamp in pageAnnotation.stamps) {
                     val stampX = stamp.xRatio * page.width
                     val stampY = stamp.yRatio * page.height
 
                     val paint = Paint().apply {
                         isAntiAlias = true
-                        textSize = if (stamp.isSignature) 28f else 22f
+                        textSize = stamp.fontSize
                         typeface = Typeface.create(
                             if (stamp.isSignature) Typeface.SERIF else Typeface.SANS_SERIF,
-                            Typeface.BOLD_ITALIC
+                            if (stamp.isBold) Typeface.BOLD else (if (stamp.isSignature) Typeface.BOLD_ITALIC else Typeface.NORMAL)
                         )
                         color = (stamp.color.value shr 32).toInt()
+                    }
+
+                    val bounds = Rect()
+                    paint.getTextBounds(stamp.text, 0, stamp.text.length, bounds)
+
+                    // Draw background fill if specified (e.g. whiteout mask to overwrite existing text)
+                    stamp.backgroundColor?.let { bgColor ->
+                        val bgPaint = Paint().apply {
+                            color = (bgColor.value shr 32).toInt()
+                            style = Paint.Style.FILL
+                        }
+                        val bgRect = RectF(
+                            stampX - 4f,
+                            stampY - bounds.height() - 4f,
+                            stampX + bounds.width() + 8f,
+                            stampY + 6f
+                        )
+                        canvas.drawRoundRect(bgRect, 4f, 4f, bgPaint)
                     }
 
                     if (stamp.isSignature) {
@@ -742,8 +886,6 @@ object PdfEngine {
                             style = Paint.Style.STROKE
                             strokeWidth = 2f
                         }
-                        val bounds = Rect()
-                        paint.getTextBounds(stamp.text, 0, stamp.text.length, bounds)
                         val rect = RectF(
                             stampX - 8,
                             stampY - bounds.height() - 8,

@@ -1,7 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Context
-import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,14 +20,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,6 +40,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,10 +61,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ConvertedDocument
+import com.example.util.FileActionsHelper
 import com.example.viewmodel.PdfViewModel
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -73,9 +81,24 @@ fun HistoryScreen(
 ) {
     val documents by viewModel.historyDocuments.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var searchQuery by remember { mutableStateOf("") }
     var showClearDialog by remember { mutableStateOf(false) }
+    var filePendingSave by remember { mutableStateOf<File?>(null) }
+
+    val saveAsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { destUri ->
+        val src = filePendingSave
+        filePendingSave = null
+        if (destUri != null && src != null && src.exists()) {
+            FileActionsHelper.saveFileToDestinationUri(context, src, destUri)
+                .onSuccess { scope.launch { snackbarHostState.showSnackbar("Saved ${src.name} to chosen folder") } }
+                .onFailure { scope.launch { snackbarHostState.showSnackbar(it.message ?: "Failed to save file") } }
+        }
+    }
 
     val filteredDocs = remember(documents, searchQuery) {
         if (searchQuery.isBlank()) documents
@@ -83,6 +106,7 @@ fun HistoryScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -96,7 +120,7 @@ fun HistoryScreen(
                         onClick = onBack,
                         modifier = Modifier.testTag("history_back_button")
                     ) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
@@ -167,7 +191,26 @@ fun HistoryScreen(
                         HistoryCard(
                             doc = doc,
                             onView = { onNavigateToViewer(doc.filePath) },
-                            onShare = { shareFile(context, doc.filePath) },
+                            onShare = {
+                                val file = File(doc.filePath)
+                                if (file.exists()) {
+                                    FileActionsHelper.shareFile(context, file).onFailure { err ->
+                                        scope.launch { snackbarHostState.showSnackbar(err.message ?: "Unable to share file") }
+                                    }
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar("File no longer exists on device") }
+                                }
+                            },
+                            onSave = {
+                                val file = File(doc.filePath)
+                                if (file.exists()) {
+                                    filePendingSave = file
+                                    saveAsLauncher.launch(file.name)
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar("File no longer exists on device") }
+                                }
+                            },
+                            onToggleFavorite = { viewModel.toggleDocumentFavorite(doc) },
                             onDelete = { viewModel.deleteDocument(doc.id) }
                         )
                     }
@@ -206,6 +249,8 @@ fun HistoryCard(
     doc: ConvertedDocument,
     onView: () -> Unit,
     onShare: () -> Unit,
+    onSave: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onDelete: () -> Unit
 ) {
     val dateString = remember(doc.timestamp) {
@@ -267,48 +312,53 @@ fun HistoryCard(
 
             Row {
                 IconButton(
-                    onClick = onView,
-                    modifier = Modifier.testTag("view_doc_button_${doc.id}")
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(36.dp)
                 ) {
-                    Icon(Icons.Default.Visibility, contentDescription = "View File", tint = MaterialTheme.colorScheme.primary)
+                    Icon(
+                        imageVector = if (doc.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (doc.isFavorite) "Remove favorite" else "Favorite",
+                        tint = if (doc.isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onView,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("view_doc_button_${doc.id}")
+                ) {
+                    Icon(Icons.Default.Visibility, contentDescription = "Open File", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 }
 
                 IconButton(
                     onClick = onShare,
-                    modifier = Modifier.testTag("share_doc_button_${doc.id}")
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("share_doc_button_${doc.id}")
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = "Share File")
+                    Icon(Icons.Default.Share, contentDescription = "Share File", modifier = Modifier.size(18.dp))
+                }
+
+                IconButton(
+                    onClick = onSave,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("save_doc_button_${doc.id}")
+                ) {
+                    Icon(Icons.Default.Save, contentDescription = "Save File", modifier = Modifier.size(18.dp))
                 }
 
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.testTag("delete_doc_button_${doc.id}")
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("delete_doc_button_${doc.id}")
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete Record", tint = MaterialTheme.colorScheme.error)
+                    Icon(Icons.Default.Delete, contentDescription = "Delete Record", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                 }
             }
         }
-    }
-}
-
-private fun shareFile(context: Context, filePath: String) {
-    try {
-        val file = File(filePath)
-        if (!file.exists()) return
-
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = if (filePath.endsWith(".pdf", ignoreCase = true)) "application/pdf" else "image/*"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "Share Converted Document"))
-    } catch (e: Exception) {
-        e.printStackTrace()
     }
 }

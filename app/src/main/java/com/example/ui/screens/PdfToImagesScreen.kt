@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
@@ -64,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,9 +83,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.model.ConvertedDocument
 import com.example.data.model.DocumentPage
+import com.example.util.FileActionsHelper
+import com.example.util.FormatConverter
 import com.example.util.ImageDpiResolution
 import com.example.util.ImageExportFormat
 import com.example.viewmodel.PdfViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -107,7 +114,33 @@ fun PdfToImagesScreen(
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val historyDocuments by viewModel.historyDocuments.collectAsStateWithLifecycle()
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var filePendingSave by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<File?>(null) }
+
+    val saveSingleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(selectedFormat.mimeType)
+    ) { destUri ->
+        val src = filePendingSave
+        filePendingSave = null
+        if (destUri != null && src != null && src.exists()) {
+            FileActionsHelper.saveFileToDestinationUri(context, src, destUri)
+                .onSuccess { scope.launch { snackbarHostState.showSnackbar("Saved ${src.name}") } }
+                .onFailure { scope.launch { snackbarHostState.showSnackbar(it.message ?: "Failed to save image") } }
+        }
+    }
+
+    val saveZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { destUri ->
+        val src = filePendingSave
+        filePendingSave = null
+        if (destUri != null && src != null && src.exists()) {
+            FileActionsHelper.saveFileToDestinationUri(context, src, destUri)
+                .onSuccess { scope.launch { snackbarHostState.showSnackbar("Saved images ZIP archive") } }
+                .onFailure { scope.launch { snackbarHostState.showSnackbar(it.message ?: "Failed to save ZIP") } }
+        }
+    }
 
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -439,7 +472,23 @@ fun PdfToImagesScreen(
                         files = exportedFiles,
                         format = selectedFormat,
                         onPreview = { file -> onNavigateToViewer(file.absolutePath) },
-                        onShareAll = { shareMultipleFiles(context, exportedFiles, selectedFormat.mimeType) }
+                        onShareAll = { shareMultipleFiles(context, exportedFiles, selectedFormat.mimeType) },
+                        onSave = {
+                            if (exportedFiles.size == 1) {
+                                val f = exportedFiles.first()
+                                filePendingSave = f
+                                saveSingleLauncher.launch(f.name)
+                            } else if (exportedFiles.size > 1) {
+                                scope.launch {
+                                    val zipFile = withContext(Dispatchers.IO) {
+                                        val tmp = File(context.cacheDir, "ExportedImages_${System.currentTimeMillis()}.zip")
+                                        FormatConverter.createZipArchive(exportedFiles, tmp)
+                                    }
+                                    filePendingSave = zipFile
+                                    saveZipLauncher.launch(zipFile.name)
+                                }
+                            }
+                        }
                     )
                 }
             }
@@ -718,7 +767,8 @@ private fun ExportedImagesResultCard(
     files: List<File>,
     format: ImageExportFormat,
     onPreview: (File) -> Unit,
-    onShareAll: () -> Unit
+    onShareAll: () -> Unit,
+    onSave: () -> Unit
 ) {
     Surface(
         modifier = Modifier
@@ -803,7 +853,7 @@ private fun ExportedImagesResultCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = { if (files.isNotEmpty()) onPreview(files.first()) },
@@ -819,10 +869,10 @@ private fun ExportedImagesResultCard(
                     Icon(
                         imageVector = Icons.Default.Visibility,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Preview")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Open", maxLines = 1)
                 }
 
                 OutlinedButton(
@@ -838,10 +888,29 @@ private fun ExportedImagesResultCard(
                     Icon(
                         imageVector = Icons.Default.Share,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Share All")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Share", maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onSave,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("save_exported_images_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFF6750A4)
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Save,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (files.size > 1) "Save ZIP" else "Save", maxLines = 1)
                 }
             }
         }

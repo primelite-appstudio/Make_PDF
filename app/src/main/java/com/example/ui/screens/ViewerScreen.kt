@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -10,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,34 +30,50 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Highlight
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Reorder
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -65,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -72,17 +95,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.model.DocumentPage
 import com.example.data.model.DrawingPath
 import com.example.data.model.PageAnnotations
+import com.example.data.model.RedactionRect
 import com.example.data.model.TextStamp
 import com.example.ui.components.OcrResultBottomSheet
 import com.example.ui.components.SignaturePadDialog
+import com.example.util.FileActionsHelper
 import com.example.util.PdfEngine
 import com.example.viewmodel.PdfViewModel
 import java.io.File
@@ -92,6 +120,8 @@ enum class AnnotationMode {
     NONE,
     FREEHAND_PEN,
     HIGHLIGHTER,
+    TEXT_BOX,
+    REDACT,
     ERASER,
     SIGNATURE
 }
@@ -102,14 +132,26 @@ fun ViewerScreen(
     filePath: String,
     viewModel: PdfViewModel? = null,
     onBack: () -> Unit,
+    onNavigateToConverter: () -> Unit = {},
+    onNavigateToReorganizer: () -> Unit = {},
+    onNavigateToEditor: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var pages by remember { mutableStateOf<List<DocumentPage>>(emptyList()) }
+    var textFileContent by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(true) }
 
     var annotationMode by remember { mutableStateOf(AnnotationMode.NONE) }
     var showSignaturePad by remember { mutableStateOf(false) }
+    var showTextBoxDialog by remember { mutableStateOf(false) }
+    var textBoxTargetPageIndex by remember { mutableStateOf(0) }
+
+    // Text Box creation state
+    var textBoxText by remember { mutableStateOf("") }
+    var textBoxFontSize by remember { mutableStateOf(18f) }
+    var textBoxMaskBackground by remember { mutableStateOf(true) }
+    var textBoxIsBold by remember { mutableStateOf(false) }
 
     // Color palettes
     var selectedPenColor by remember { mutableStateOf(Color(0xFFE53935)) } // Default Red
@@ -133,16 +175,24 @@ fun ViewerScreen(
     )
 
     val pageAnnotations = remember { mutableStateMapOf<Int, PageAnnotations>() }
-
     val file = remember(filePath) { File(filePath) }
-
     val ocrResult = viewModel?.ocrScanResult?.collectAsStateWithLifecycle()?.value
+
+    val saveAsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(FileActionsHelper.getMimeType(file))
+    ) { destUri ->
+        if (destUri != null && file.exists()) {
+            FileActionsHelper.saveFileToDestinationUri(context, file, destUri)
+                .onSuccess { Toast.makeText(context, "Saved ${file.name}", Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(context, it.message ?: "Failed to save", Toast.LENGTH_SHORT).show() }
+        }
+    }
 
     LaunchedEffect(filePath) {
         if (file.exists()) {
             val ext = file.extension.lowercase()
             if (ext in listOf("png", "jpg", "jpeg", "webp")) {
-                // If opening an image or set of images
+                // If opening image(s)
                 val parentDir = file.parentFile
                 val basePrefix = file.nameWithoutExtension.substringBefore("_Page_")
                 val siblingImages = parentDir?.listFiles()?.filter { f ->
@@ -151,7 +201,6 @@ fun ViewerScreen(
                 }?.sortedBy { it.name } ?: emptyList()
 
                 val imageFiles = if (siblingImages.isNotEmpty()) siblingImages else listOf(file)
-
                 pages = imageFiles.mapIndexed { idx, imgFile ->
                     DocumentPage(
                         id = "img_$idx",
@@ -160,7 +209,15 @@ fun ViewerScreen(
                         textContent = "Page ${idx + 1}"
                     )
                 }
+            } else if (ext in listOf("txt", "md", "html", "json", "csv")) {
+                // Text preview
+                try {
+                    textFileContent = file.readText()
+                } catch (e: Exception) {
+                    textFileContent = "Error reading file: ${e.message}"
+                }
             } else {
+                // PDF rendering
                 try {
                     val rendered = PdfEngine.renderPdfPagesToBitmaps(context, file, scaleFactor = 2.0f)
                     pages = rendered
@@ -172,6 +229,8 @@ fun ViewerScreen(
         isLoading = false
     }
 
+    val isPdf = file.extension.equals("pdf", ignoreCase = true)
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -180,10 +239,15 @@ fun ViewerScreen(
                         Text(
                             text = file.name,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (pages.isNotEmpty()) "${pages.size} Page(s) • ${if (annotationMode != AnnotationMode.NONE) "Annotating" else "Viewer"}" else "Document Preview",
+                            text = when {
+                                textFileContent != null -> "Text Document • ${textFileContent!!.length} Chars"
+                                pages.isNotEmpty() -> "${pages.size} Page(s) • ${if (annotationMode != AnnotationMode.NONE) "Editing / Annotating" else "Document Viewer"}"
+                                else -> "Document Preview"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -194,12 +258,58 @@ fun ViewerScreen(
                         onClick = onBack,
                         modifier = Modifier.testTag("viewer_back_button")
                     ) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    // OCR Scanning Action
-                    if (viewModel != null) {
+                    if (isPdf && viewModel != null) {
+                        // 1. Convert to Top Formats (Word .docx, TXT, HTML, etc.)
+                        IconButton(
+                            onClick = {
+                                viewModel.setExportPdfFile(file)
+                                onNavigateToConverter()
+                            },
+                            modifier = Modifier.testTag("viewer_convert_formats_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Article,
+                                contentDescription = "Convert PDF to Top Formats",
+                                tint = Color(0xFF2563EB)
+                            )
+                        }
+
+                        // 2. Edit as Document (OCR to Text Editor)
+                        IconButton(
+                            onClick = {
+                                viewModel.loadPdfIntoDocumentEditor(file) {
+                                    onNavigateToEditor()
+                                }
+                            },
+                            modifier = Modifier.testTag("viewer_edit_document_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit PDF as Document",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        // 3. Reorganize & Manipulate Pages (Rotate/Delete/Split)
+                        IconButton(
+                            onClick = {
+                                viewModel.loadPdfForReorganizationFromFile(file)
+                                onNavigateToReorganizer()
+                            },
+                            modifier = Modifier.testTag("viewer_organize_pages_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Reorder,
+                                contentDescription = "Reorganize & Manipulate Pages",
+                                tint = Color(0xFF0284C7)
+                            )
+                        }
+
+                        // 4. OCR Scanning
                         IconButton(
                             onClick = { viewModel.runOcrScan(file) },
                             modifier = Modifier.testTag("viewer_ocr_scan_button")
@@ -210,26 +320,20 @@ fun ViewerScreen(
                                 tint = Color(0xFF6750A4)
                             )
                         }
-
-                        // Sync Action
-                        IconButton(
-                            onClick = { viewModel.syncDocumentNow(file) },
-                            modifier = Modifier.testTag("viewer_sync_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudUpload,
-                                contentDescription = "Sync to Destinations",
-                                tint = Color(0xFF006A6A)
-                            )
-                        }
                     }
 
-                    // Share Action
+                    // Share & Save Actions
                     IconButton(
                         onClick = { shareFile(context, file) },
                         modifier = Modifier.testTag("viewer_share_button")
                     ) {
                         Icon(Icons.Default.Share, contentDescription = "Share Document")
+                    }
+                    IconButton(
+                        onClick = { saveAsLauncher.launch(file.name) },
+                        modifier = Modifier.testTag("viewer_save_button")
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = "Save Document Copy")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -310,7 +414,7 @@ fun ViewerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                // Pen Mode
+                                // Pen Tool
                                 IconButton(
                                     onClick = {
                                         annotationMode = if (annotationMode == AnnotationMode.FREEHAND_PEN) AnnotationMode.NONE else AnnotationMode.FREEHAND_PEN
@@ -325,7 +429,7 @@ fun ViewerScreen(
                                     Icon(Icons.Default.Edit, contentDescription = "Pen Tool", tint = selectedPenColor)
                                 }
 
-                                // Highlighter Mode
+                                // Highlighter Tool
                                 IconButton(
                                     onClick = {
                                         annotationMode = if (annotationMode == AnnotationMode.HIGHLIGHTER) AnnotationMode.NONE else AnnotationMode.HIGHLIGHTER
@@ -340,7 +444,46 @@ fun ViewerScreen(
                                     Icon(Icons.Default.Highlight, contentDescription = "Highlighter Tool", tint = selectedHighlighterColor)
                                 }
 
-                                // Eraser Mode
+                                // Text Box Overlay / Masking Tool
+                                IconButton(
+                                    onClick = {
+                                        annotationMode = AnnotationMode.TEXT_BOX
+                                        showTextBoxDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .background(
+                                            if (annotationMode == AnnotationMode.TEXT_BOX) Color(0xFFE0F2FE) else Color.Transparent,
+                                            CircleShape
+                                        )
+                                        .testTag("annotation_mode_text_box")
+                                ) {
+                                    Icon(Icons.Default.TextFields, contentDescription = "Insert Text Box / Mask", tint = Color(0xFF0284C7))
+                                }
+
+                                // Redaction Tool (Blackout / Whiteout)
+                                IconButton(
+                                    onClick = {
+                                        annotationMode = if (annotationMode == AnnotationMode.REDACT) AnnotationMode.NONE else AnnotationMode.REDACT
+                                    },
+                                    modifier = Modifier
+                                        .background(
+                                            if (annotationMode == AnnotationMode.REDACT) Color(0xFFFFE4E6) else Color.Transparent,
+                                            CircleShape
+                                        )
+                                        .testTag("annotation_mode_redact")
+                                ) {
+                                    Icon(Icons.Default.VisibilityOff, contentDescription = "Redact Box Tool", tint = Color(0xFFE11D48))
+                                }
+
+                                // Signature Tool
+                                IconButton(
+                                    onClick = { showSignaturePad = true },
+                                    modifier = Modifier.testTag("annotation_mode_signature")
+                                ) {
+                                    Icon(Icons.Default.Draw, contentDescription = "Electronic Signature", tint = Color(0xFF6750A4))
+                                }
+
+                                // Eraser Tool
                                 IconButton(
                                     onClick = {
                                         annotationMode = if (annotationMode == AnnotationMode.ERASER) AnnotationMode.NONE else AnnotationMode.ERASER
@@ -353,14 +496,6 @@ fun ViewerScreen(
                                         .testTag("annotation_mode_eraser")
                                 ) {
                                     Icon(Icons.Default.AutoFixHigh, contentDescription = "Eraser Tool", tint = Color(0xFFB3261E))
-                                }
-
-                                // Signature Mode
-                                IconButton(
-                                    onClick = { showSignaturePad = true },
-                                    modifier = Modifier.testTag("annotation_mode_signature")
-                                ) {
-                                    Icon(Icons.Default.Draw, contentDescription = "Electronic Signature", tint = Color(0xFF6750A4))
                                 }
                             }
 
@@ -378,7 +513,7 @@ fun ViewerScreen(
                                 ) {
                                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Save Annotations")
+                                    Text("Save Changes")
                                 }
                             }
                         }
@@ -397,7 +532,63 @@ fun ViewerScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator()
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Rendering Pages...")
+                    Text("Rendering Document...")
+                }
+            }
+        } else if (textFileContent != null) {
+            // TEXT PREVIEW (USER BRIEF REQUIREMENT: text preview when file is text)
+            Column(
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .background(Color(0xFFF8FAFC))
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${textFileContent!!.split("\\s+".toRegex()).size} Words • ${textFileContent!!.length} Characters",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.Gray
+                            )
+                            Button(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Copied Text", textFileContent))
+                                    Toast.makeText(context, "Text copied to clipboard", Toast.LENGTH_SHORT).show()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Copy All")
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Text(
+                            text = textFileContent!!,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 14.sp,
+                                lineHeight = 22.sp
+                            ),
+                            color = Color(0xFF0F172A)
+                        )
+                    }
                 }
             }
         } else if (pages.isEmpty()) {
@@ -422,17 +613,28 @@ fun ViewerScreen(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(16.dp)
                     )
-                    Button(
-                        onClick = { shareFile(context, file) },
-                        modifier = Modifier.testTag("viewer_empty_share_button")
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Share / Open External")
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { shareFile(context, file) },
+                            modifier = Modifier.testTag("viewer_empty_share_button")
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Share")
+                        }
+                        OutlinedButton(
+                            onClick = { saveAsLauncher.launch(file.name) },
+                            modifier = Modifier.testTag("viewer_empty_save_button")
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Save")
+                        }
                     }
                 }
             }
         } else {
+            // PDF PAGES VIEWER & ANNOTATIONS
             LazyColumn(
                 modifier = modifier
                     .fillMaxSize()
@@ -468,8 +670,22 @@ fun ViewerScreen(
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                     )
 
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (activePageAnno.paths.isNotEmpty() || activePageAnno.stamps.isNotEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        // Quick Text Box button for this specific page
+                                        Text(
+                                            text = "+ Add Text",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    textBoxTargetPageIndex = index
+                                                    showTextBoxDialog = true
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+
+                                        if (activePageAnno.paths.isNotEmpty() || activePageAnno.stamps.isNotEmpty() || activePageAnno.redactions.isNotEmpty()) {
                                             Text(
                                                 text = "Clear Page",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -495,7 +711,7 @@ fun ViewerScreen(
                                         contentScale = ContentScale.FillWidth
                                     )
 
-                                    // Canvas Overlay for Freehand Drawing, Highlighting, and Eraser
+                                    // Canvas Overlay for Drawing, Highlighting, Redactions & Text Boxes
                                     Box(
                                         modifier = Modifier
                                             .matchParentSize()
@@ -505,13 +721,28 @@ fun ViewerScreen(
                                                         detectDragGestures(
                                                             onDragStart = { offset ->
                                                                 if (annotationMode == AnnotationMode.ERASER) {
-                                                                    // Erase any path near offset
                                                                     val current = pageAnnotations[index] ?: PageAnnotations(index)
                                                                     val filteredPaths = current.paths.filterNot { pathData ->
                                                                         pathData.points.any { pt -> hypot(pt.x - offset.x, pt.y - offset.y) < 40f }
                                                                     }
-                                                                    val filteredStamps = current.stamps.filterNot { _ -> false }
-                                                                    pageAnnotations[index] = current.copy(paths = filteredPaths, stamps = filteredStamps)
+                                                                    pageAnnotations[index] = current.copy(paths = filteredPaths)
+                                                                } else if (annotationMode == AnnotationMode.REDACT) {
+                                                                    // Redaction Box
+                                                                    val current = pageAnnotations[index] ?: PageAnnotations(index)
+                                                                    val rWidth = size.width.toFloat()
+                                                                    val rHeight = size.height.toFloat()
+                                                                    val boxW = 120f / rWidth
+                                                                    val boxH = 40f / rHeight
+                                                                    val xR = (offset.x / rWidth).coerceIn(0f, 1f - boxW)
+                                                                    val yR = (offset.y / rHeight).coerceIn(0f, 1f - boxH)
+                                                                    val newRedact = RedactionRect(
+                                                                        leftRatio = xR,
+                                                                        topRatio = yR,
+                                                                        rightRatio = xR + boxW,
+                                                                        bottomRatio = yR + boxH,
+                                                                        isBlackout = true
+                                                                    )
+                                                                    pageAnnotations[index] = current.copy(redactions = current.redactions + newRedact)
                                                                 } else {
                                                                     val isHigh = annotationMode == AnnotationMode.HIGHLIGHTER
                                                                     val color = if (isHigh) selectedHighlighterColor else selectedPenColor
@@ -538,7 +769,7 @@ fun ViewerScreen(
                                                                         pathData.points.any { pt -> hypot(pt.x - pos.x, pt.y - pos.y) < 40f }
                                                                     }
                                                                     pageAnnotations[index] = current.copy(paths = filteredPaths)
-                                                                } else {
+                                                                } else if (annotationMode != AnnotationMode.REDACT) {
                                                                     if (current.paths.isNotEmpty()) {
                                                                         val lastPath = current.paths.last()
                                                                         val updatedPath = lastPath.copy(
@@ -556,6 +787,7 @@ fun ViewerScreen(
                                             )
                                     ) {
                                         Canvas(modifier = Modifier.matchParentSize()) {
+                                            // 1. Draw Paths
                                             for (pathData in activePageAnno.paths) {
                                                 if (pathData.points.size > 1) {
                                                     val path = Path()
@@ -571,23 +803,41 @@ fun ViewerScreen(
                                                     )
                                                 }
                                             }
+
+                                            // 2. Draw Redaction Rectangles
+                                            for (redact in activePageAnno.redactions) {
+                                                val left = redact.leftRatio * size.width
+                                                val top = redact.topRatio * size.height
+                                                val width = (redact.rightRatio - redact.leftRatio) * size.width
+                                                val height = (redact.bottomRatio - redact.topRatio) * size.height
+                                                drawRect(
+                                                    color = if (redact.isBlackout) Color.Black else Color.White,
+                                                    topLeft = Offset(left, top),
+                                                    size = Size(width, height)
+                                                )
+                                            }
                                         }
 
-                                        // Render Text Stamps / Electronic Signatures
+                                        // Render Text Stamps / Electronic Signatures / Text Box Overlays
                                         for (stamp in activePageAnno.stamps) {
                                             Surface(
-                                                color = Color.White.copy(alpha = 0.92f),
-                                                shape = RoundedCornerShape(8.dp),
-                                                shadowElevation = 2.dp,
+                                                color = stamp.backgroundColor ?: (if (stamp.isSignature) Color.White.copy(alpha = 0.95f) else Color.Transparent),
+                                                shape = RoundedCornerShape(4.dp),
+                                                border = if (stamp.isSignature) androidx.compose.foundation.BorderStroke(1.dp, stamp.color) else null,
                                                 modifier = Modifier
-                                                    .padding(12.dp)
-                                                    .align(Alignment.BottomEnd)
+                                                    .align(Alignment.TopStart)
+                                                    .padding(
+                                                        start = (stamp.xRatio * 320).dp,
+                                                        top = (stamp.yRatio * 440).dp
+                                                    )
                                             ) {
                                                 Text(
                                                     text = stamp.text,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                     color = stamp.color,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    fontSize = stamp.fontSize.sp,
+                                                    fontWeight = if (stamp.isBold) FontWeight.Bold else FontWeight.Normal,
+                                                    fontFamily = if (stamp.isSignature) FontFamily.Serif else FontFamily.SansSerif,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
                                         }
@@ -601,47 +851,150 @@ fun ViewerScreen(
         }
     }
 
-    // OCR Results Bottom Sheet
+    // TEXT BOX CREATION DIALOG (FOR OVERWRITING & EDITING PDF CONTENT)
+    if (showTextBoxDialog) {
+        AlertDialog(
+            onDismissRequest = { showTextBoxDialog = false },
+            title = {
+                Text("Insert Text Box on PDF", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Enter text to place on Page ${textBoxTargetPageIndex + 1}. You can enable background mask to cover and overwrite existing PDF text.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedTextField(
+                        value = textBoxText,
+                        onValueChange = { textBoxText = it },
+                        label = { Text("Text Content") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Mask / Whiteout Background", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
+                            Text("Covers existing text with clean white", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        }
+                        Switch(
+                            checked = textBoxMaskBackground,
+                            onCheckedChange = { textBoxMaskBackground = it }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Bold Font", style = MaterialTheme.typography.bodySmall)
+                        Switch(
+                            checked = textBoxIsBold,
+                            onCheckedChange = { textBoxIsBold = it }
+                        )
+                    }
+
+                    Column {
+                        Text("Font Size: ${textBoxFontSize.toInt()} pt", style = MaterialTheme.typography.bodySmall)
+                        Slider(
+                            value = textBoxFontSize,
+                            onValueChange = { textBoxFontSize = it },
+                            valueRange = 12f..36f,
+                            steps = 12
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (textBoxText.isNotBlank()) {
+                            val current = pageAnnotations[textBoxTargetPageIndex] ?: PageAnnotations(textBoxTargetPageIndex)
+                            val newStamp = TextStamp(
+                                text = textBoxText,
+                                xRatio = 0.15f,
+                                yRatio = 0.25f,
+                                color = selectedPenColor,
+                                isSignature = false,
+                                fontSize = textBoxFontSize,
+                                backgroundColor = if (textBoxMaskBackground) Color.White else null,
+                                isBold = textBoxIsBold
+                            )
+                            pageAnnotations[textBoxTargetPageIndex] = current.copy(
+                                stamps = current.stamps + newStamp
+                            )
+                            textBoxText = ""
+                        }
+                        showTextBoxDialog = false
+                    }
+                ) {
+                    Text("Insert Text Box")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTextBoxDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // SIGNATURE PAD DIALOG
+    if (showSignaturePad) {
+        SignaturePadDialog(
+            onDismiss = { showSignaturePad = false },
+            onSignatureCaptured = { signatureText, sigColor ->
+                val targetPage = 0
+                val current = pageAnnotations[targetPage] ?: PageAnnotations(targetPage)
+                val stamp = TextStamp(
+                    text = signatureText,
+                    xRatio = 0.5f,
+                    yRatio = 0.75f,
+                    color = sigColor,
+                    isSignature = true
+                )
+                pageAnnotations[targetPage] = current.copy(stamps = current.stamps + stamp)
+                showSignaturePad = false
+            }
+        )
+    }
+
+    // OCR Bottom sheet
     if (ocrResult != null) {
         OcrResultBottomSheet(
             ocrResult = ocrResult,
             onDismiss = { viewModel?.clearOcrResult() }
         )
     }
-
-    // Signature Pad Dialog
-    if (showSignaturePad) {
-        SignaturePadDialog(
-            onSignatureCaptured = { sigLabel, sigColor ->
-                val activeIdx = 0
-                val current = pageAnnotations[activeIdx] ?: PageAnnotations(activeIdx)
-                val newStamp = TextStamp(
-                    text = sigLabel,
-                    xRatio = 0.6f,
-                    yRatio = 0.85f,
-                    color = sigColor,
-                    isSignature = true
-                )
-                pageAnnotations[activeIdx] = current.copy(
-                    stamps = current.stamps + newStamp
-                )
-                showSignaturePad = false
-            },
-            onDismiss = { showSignaturePad = false }
-        )
-    }
 }
 
 private fun shareFile(context: Context, file: File) {
     try {
-        if (!file.exists()) return
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
             file
         )
+        val ext = file.extension.lowercase()
+        val mime = when (ext) {
+            "pdf" -> "application/pdf"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "txt" -> "text/plain"
+            "md" -> "text/markdown"
+            "html" -> "text/html"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "zip" -> "application/zip"
+            else -> "*/*"
+        }
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = if (file.extension.equals("pdf", true)) "application/pdf" else "image/*"
+            type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

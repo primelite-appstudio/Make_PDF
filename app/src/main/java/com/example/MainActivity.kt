@@ -1,6 +1,5 @@
 package com.example
 
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,10 +21,17 @@ import androidx.navigation.navArgument
 import com.example.ui.screens.BatchProcessingScreen
 import com.example.ui.screens.CompressPdfScreen
 import com.example.ui.screens.DocumentEditorScreen
+import com.example.ui.screens.DocumentScannerScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.ImageToTextScreen
 import com.example.ui.screens.PageReorganizerScreen
+import com.example.ui.screens.PdfConverterScreen
 import com.example.ui.screens.PdfToImagesScreen
+import com.example.ui.screens.PdfToTextScreen
+import com.example.ui.screens.QrGeneratorScreen
+import com.example.ui.screens.QrScannerScreen
+import com.example.ui.screens.UrlShortenerScreen
 import com.example.ui.screens.ViewerScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.PdfViewModel
@@ -61,6 +67,11 @@ class MainActivity : ComponentActivity() {
 fun PdfAppNavigation(viewModel: PdfViewModel) {
     val navController = rememberNavController()
 
+    val navigateToViewer: (String) -> Unit = { path ->
+        val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8.toString())
+        navController.navigate("viewer/$encoded")
+    }
+
     NavHost(
         navController = navController,
         startDestination = "home"
@@ -72,11 +83,101 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
                 onNavigateToReorganizer = { navController.navigate("reorganizer") },
                 onNavigateToCompress = { navController.navigate("compress") },
                 onNavigateToPdfToImages = { navController.navigate("pdf_to_images") },
+                onNavigateToConverter = { navController.navigate("convert_pdf") },
                 onNavigateToBatch = { navController.navigate("batch") },
                 onNavigateToHistory = { navController.navigate("history") },
-                onNavigateToViewer = { path ->
-                    val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8.toString())
-                    navController.navigate("viewer/$encoded")
+                onNavigateToViewer = navigateToViewer,
+                onNavigateToDocScanner = { navController.navigate("doc_scanner") },
+                onNavigateToImageToText = { navController.navigate("image_to_text") },
+                onNavigateToPdfToTxt = { navController.navigate("pdf_to_txt") },
+                onNavigateToQrScanner = { navController.navigate("qr_scanner") },
+                onNavigateToQrGenerator = { prefill ->
+                    if (!prefill.isNullOrBlank()) {
+                        viewModel.setQrInputText(prefill)
+                    }
+                    navController.navigate("qr_generator")
+                },
+                onNavigateToUrlShortener = { navController.navigate("url_shortener?url=") }
+            )
+        }
+
+        composable("doc_scanner") {
+            DocumentScannerScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onNavigateToViewer = navigateToViewer,
+                onNavigateToPdfToTxt = {
+                    val scannedFile = viewModel.scannedDocFile.value
+                    if (scannedFile != null && scannedFile.exists()) {
+                        viewModel.setPdfToTxtSourceFile(scannedFile)
+                    }
+                    navController.navigate("pdf_to_txt")
+                }
+            )
+        }
+
+        composable("image_to_text") {
+            ImageToTextScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onNavigateToViewer = navigateToViewer
+            )
+        }
+
+        composable("pdf_to_txt") {
+            PdfToTextScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onNavigateToViewer = navigateToViewer
+            )
+        }
+
+        composable("qr_scanner") {
+            QrScannerScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onNavigateToViewer = navigateToViewer,
+                onNavigateToQrGenerator = { raw ->
+                    viewModel.setQrInputText(raw)
+                    navController.navigate("qr_generator")
+                },
+                onNavigateToUrlShortener = { rawUrl ->
+                    val encoded = URLEncoder.encode(rawUrl, StandardCharsets.UTF_8.toString())
+                    navController.navigate("url_shortener?url=$encoded")
+                }
+            )
+        }
+
+        composable("qr_generator") {
+            QrGeneratorScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onNavigateToViewer = navigateToViewer
+            )
+        }
+
+        composable(
+            route = "url_shortener?url={encodedUrl}",
+            arguments = listOf(
+                navArgument("encodedUrl") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                }
+            )
+        ) { backStackEntry ->
+            val encoded = backStackEntry.arguments?.getString("encodedUrl").orEmpty()
+            val decoded = if (encoded.isNotBlank()) {
+                URLDecoder.decode(encoded, StandardCharsets.UTF_8.toString())
+            } else {
+                null
+            }
+            UrlShortenerScreen(
+                viewModel = viewModel,
+                initialUrl = decoded,
+                onBack = { navController.popBackStack() },
+                onNavigateToQrGenerator = { shortUrl ->
+                    viewModel.setQrInputText(shortUrl)
+                    navController.navigate("qr_generator")
                 }
             )
         }
@@ -85,10 +186,7 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             BatchProcessingScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onNavigateToViewer = { path ->
-                    val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8.toString())
-                    navController.navigate("viewer/$encoded")
-                }
+                onNavigateToViewer = navigateToViewer
             )
         }
 
@@ -96,10 +194,7 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             PdfToImagesScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onNavigateToViewer = { path ->
-                    val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8.toString())
-                    navController.navigate("viewer/$encoded")
-                }
+                onNavigateToViewer = navigateToViewer
             )
         }
 
@@ -107,10 +202,7 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             CompressPdfScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onNavigateToViewer = { path ->
-                    val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8.toString())
-                    navController.navigate("viewer/$encoded")
-                }
+                onNavigateToViewer = navigateToViewer
             )
         }
 
@@ -118,10 +210,7 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             DocumentEditorScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onNavigateToViewer = { path ->
-                    val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8.toString())
-                    navController.navigate("viewer/$encoded")
-                }
+                onNavigateToViewer = navigateToViewer
             )
         }
 
@@ -129,10 +218,7 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             PageReorganizerScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onNavigateToViewer = { path ->
-                    val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8.toString())
-                    navController.navigate("viewer/$encoded")
-                }
+                onNavigateToViewer = navigateToViewer
             )
         }
 
@@ -140,10 +226,15 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             HistoryScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onNavigateToViewer = { path ->
-                    val encoded = URLEncoder.encode(path, StandardCharsets.UTF_8.toString())
-                    navController.navigate("viewer/$encoded")
-                }
+                onNavigateToViewer = navigateToViewer
+            )
+        }
+
+        composable("convert_pdf") {
+            PdfConverterScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+                onNavigateToViewer = navigateToViewer
             )
         }
 
@@ -156,7 +247,10 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             ViewerScreen(
                 filePath = decodedPath,
                 viewModel = viewModel,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onNavigateToConverter = { navController.navigate("convert_pdf") },
+                onNavigateToReorganizer = { navController.navigate("reorganizer") },
+                onNavigateToEditor = { navController.navigate("editor") }
             )
         }
     }

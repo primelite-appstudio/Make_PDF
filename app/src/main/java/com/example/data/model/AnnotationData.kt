@@ -21,11 +21,24 @@ data class TextStamp(
     val xRatio: Float, // 0.0 to 1.0 on page
     val yRatio: Float, // 0.0 to 1.0 on page
     val color: Color = Color.Red,
-    val isSignature: Boolean = false
+    val isSignature: Boolean = false,
+    val fontSize: Float = 16f,
+    val backgroundColor: Color? = null, // e.g. White to mask existing text
+    val isBold: Boolean = false
+)
+
+data class RedactionRect(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val leftRatio: Float,
+    val topRatio: Float,
+    val rightRatio: Float,
+    val bottomRatio: Float,
+    val isBlackout: Boolean = true // true = black, false = whiteout
 )
 
 data class PageAnnotations(
     val pageIndex: Int,
     val paths: List<DrawingPath> = emptyList(),
-    val stamps: List<TextStamp> = emptyList()
+    val stamps: List<TextStamp> = emptyList(),
+    val redactions: List<RedactionRect> = emptyList()
 )

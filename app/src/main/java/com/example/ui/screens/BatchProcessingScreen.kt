@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Visibility
@@ -63,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,7 +83,12 @@ import com.example.data.model.BatchFileItem
 import com.example.data.model.BatchItemStatus
 import com.example.data.model.BatchOperationType
 import com.example.data.model.ConvertedDocument
+import com.example.util.FileActionsHelper
+import com.example.util.FormatConverter
 import com.example.viewmodel.PdfViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -102,7 +109,21 @@ fun BatchProcessingScreen(
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val historyDocuments by viewModel.historyDocuments.collectAsStateWithLifecycle()
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var filePendingSave by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<File?>(null) }
+
+    val saveAnyLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { destUri ->
+        val src = filePendingSave
+        filePendingSave = null
+        if (destUri != null && src != null && src.exists()) {
+            FileActionsHelper.saveFileToDestinationUri(context, src, destUri)
+                .onSuccess { scope.launch { snackbarHostState.showSnackbar("Saved ${src.name}") } }
+                .onFailure { scope.launch { snackbarHostState.showSnackbar(it.message ?: "Failed to save file") } }
+        }
+    }
 
     val multiFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -260,6 +281,19 @@ fun BatchProcessingScreen(
                                     item.outputFile?.let { file ->
                                         onNavigateToViewer(file.absolutePath)
                                     }
+                                },
+                                onShare = {
+                                    item.outputFile?.let { file ->
+                                        FileActionsHelper.shareFile(context, file).onFailure { err ->
+                                            scope.launch { snackbarHostState.showSnackbar(err.message ?: "Unable to share") }
+                                        }
+                                    }
+                                },
+                                onSave = {
+                                    item.outputFile?.let { file ->
+                                        filePendingSave = file
+                                        saveAnyLauncher.launch(file.name)
+                                    }
                                 }
                             )
                         }
@@ -396,7 +430,7 @@ fun BatchProcessingScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
                                     onClick = { if (completedFiles.isNotEmpty()) onNavigateToViewer(completedFiles.first().absolutePath) },
@@ -412,10 +446,10 @@ fun BatchProcessingScreen(
                                     Icon(
                                         imageVector = Icons.Default.Visibility,
                                         contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Preview First")
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Open", maxLines = 1)
                                 }
 
                                 OutlinedButton(
@@ -429,10 +463,42 @@ fun BatchProcessingScreen(
                                     Icon(
                                         imageVector = Icons.Default.Share,
                                         contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Share All")
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Share", maxLines = 1)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        if (completedFiles.size == 1) {
+                                            val f = completedFiles.first()
+                                            filePendingSave = f
+                                            saveAnyLauncher.launch(f.name)
+                                        } else if (completedFiles.size > 1) {
+                                            scope.launch {
+                                                val zipFile = withContext(Dispatchers.IO) {
+                                                    val tmp = File(context.cacheDir, "BatchOutputs_${System.currentTimeMillis()}.zip")
+                                                    FormatConverter.createZipArchive(completedFiles, tmp)
+                                                }
+                                                filePendingSave = zipFile
+                                                saveAnyLauncher.launch(zipFile.name)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("batch_save_all_button"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF6750A4))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Save,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (completedFiles.size > 1) "Save ZIP" else "Save", maxLines = 1)
                                 }
                             }
                         }
@@ -524,7 +590,9 @@ private fun EmptyQueueCard(
 private fun BatchItemCard(
     item: BatchFileItem,
     onRemove: () -> Unit,
-    onPreview: () -> Unit
+    onPreview: () -> Unit,
+    onShare: () -> Unit,
+    onSave: () -> Unit
 ) {
     Surface(
         modifier = Modifier
@@ -611,11 +679,28 @@ private fun BatchItemCard(
             }
 
             if (item.status == BatchItemStatus.COMPLETED && item.outputFile != null) {
-                IconButton(onClick = onPreview) {
+                IconButton(onClick = onPreview, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = Icons.Default.Visibility,
-                        contentDescription = "Preview",
-                        tint = Color(0xFF6750A4)
+                        contentDescription = "Open",
+                        tint = Color(0xFF6750A4),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(onClick = onShare, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Share",
+                        tint = Color(0xFF49454F),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(onClick = onSave, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Save,
+                        contentDescription = "Save",
+                        tint = Color(0xFF49454F),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -634,8 +719,10 @@ private fun BatchItemCard(
 private fun getOperationIcon(op: BatchOperationType): ImageVector {
     return when (op) {
         BatchOperationType.COMPRESS_PDFS -> Icons.Default.Compress
+        BatchOperationType.PDF_TO_DOCX -> Icons.Default.Description
         BatchOperationType.PDF_TO_IMAGES -> Icons.Default.Image
         BatchOperationType.PDF_TO_TEXT -> Icons.Default.TextFields
+        BatchOperationType.PDF_TO_HTML -> Icons.Default.Description
         BatchOperationType.TEXT_TO_PDF -> Icons.Default.Description
         BatchOperationType.IMAGES_TO_PDF -> Icons.Default.Image
     }

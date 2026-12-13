@@ -2,6 +2,8 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,9 +15,19 @@ import com.example.data.model.ConversionMode
 import com.example.data.model.ConvertedDocument
 import com.example.data.model.DocumentPage
 import com.example.data.model.PageFormatOptions
+import com.example.data.model.ShortenedUrlEntity
 import com.example.data.repository.DocumentRepository
+import com.example.util.FileActionsHelper
+import com.example.util.FormatConverter
 import com.example.util.PdfEngine
+import com.example.util.QrCodeUtils
 import com.example.util.SampleData
+import com.example.util.UrlShortenResult
+import com.example.util.UrlShortenerService
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -126,22 +138,100 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
     private val _isDarkMode = MutableStateFlow<Boolean?>(null) // null = follow system, true = dark, false = light
     val isDarkMode: StateFlow<Boolean?> = _isDarkMode.asStateFlow()
 
+    // Favorites (tools & docs)
+    private val _favoriteToolIds = MutableStateFlow<Set<String>>(emptySet())
+    val favoriteToolIds: StateFlow<Set<String>> = _favoriteToolIds.asStateFlow()
+
+    // Document Scanner state
+    private val _scannedDocFile = MutableStateFlow<File?>(null)
+    val scannedDocFile: StateFlow<File?> = _scannedDocFile.asStateFlow()
+
+    private val _scannedPagePaths = MutableStateFlow<List<String>>(emptyList())
+    val scannedPagePaths: StateFlow<List<String>> = _scannedPagePaths.asStateFlow()
+
+    private val _scannerError = MutableStateFlow<String?>(null)
+    val scannerError: StateFlow<String?> = _scannerError.asStateFlow()
+
+    // Image to Text (ML Kit OCR) state
+    private val _ocrImageUris = MutableStateFlow<List<Uri>>(emptyList())
+    val ocrImageUris: StateFlow<List<Uri>> = _ocrImageUris.asStateFlow()
+
+    private val _imageOcrText = MutableStateFlow("")
+    val imageOcrText: StateFlow<String> = _imageOcrText.asStateFlow()
+
+    private val _imageOcrProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    val imageOcrProgress: StateFlow<Pair<Int, Int>?> = _imageOcrProgress.asStateFlow()
+
+    private val _imageOcrError = MutableStateFlow<String?>(null)
+    val imageOcrError: StateFlow<String?> = _imageOcrError.asStateFlow()
+
+    private val _imageOcrSavedFile = MutableStateFlow<File?>(null)
+    val imageOcrSavedFile: StateFlow<File?> = _imageOcrSavedFile.asStateFlow()
+
+    // PDF to TXT state
+    private val _pdfToTxtSourceFile = MutableStateFlow<File?>(null)
+    val pdfToTxtSourceFile: StateFlow<File?> = _pdfToTxtSourceFile.asStateFlow()
+
+    private val _pdfToTxtProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    val pdfToTxtProgress: StateFlow<Pair<Int, Int>?> = _pdfToTxtProgress.asStateFlow()
+
+    private val _pdfToTxtExtractedText = MutableStateFlow("")
+    val pdfToTxtExtractedText: StateFlow<String> = _pdfToTxtExtractedText.asStateFlow()
+
+    private val _pdfToTxtError = MutableStateFlow<String?>(null)
+    val pdfToTxtError: StateFlow<String?> = _pdfToTxtError.asStateFlow()
+
+    private val _pdfToTxtOutputFile = MutableStateFlow<File?>(null)
+    val pdfToTxtOutputFile: StateFlow<File?> = _pdfToTxtOutputFile.asStateFlow()
+
+    // QR Generator state
+    private val _qrInputText = MutableStateFlow("https://")
+    val qrInputText: StateFlow<String> = _qrInputText.asStateFlow()
+
+    private val _qrSavedFile = MutableStateFlow<File?>(null)
+    val qrSavedFile: StateFlow<File?> = _qrSavedFile.asStateFlow()
+
+    // URL Shortener state
+    val shortenedUrls: StateFlow<List<ShortenedUrlEntity>>
+    private val _urlShortenLoading = MutableStateFlow(false)
+    val urlShortenLoading: StateFlow<Boolean> = _urlShortenLoading.asStateFlow()
+
+    private val _urlShortenError = MutableStateFlow<String?>(null)
+    val urlShortenError: StateFlow<String?> = _urlShortenError.asStateFlow()
+
+    private val _latestShortenedUrl = MutableStateFlow<ShortenedUrlEntity?>(null)
+    val latestShortenedUrl: StateFlow<ShortenedUrlEntity?> = _latestShortenedUrl.asStateFlow()
+
     fun toggleDarkMode(isDark: Boolean) {
         _isDarkMode.value = isDark
     }
 
     init {
-        val dao = AppDatabase.getDatabase(application).documentDao()
-        repository = DocumentRepository(dao)
+        val db = AppDatabase.getDatabase(application)
+        repository = DocumentRepository(db.documentDao(), db.shortenedUrlDao())
 
         val docsFlow = MutableStateFlow<List<ConvertedDocument>>(emptyList())
         historyDocuments = docsFlow.asStateFlow()
+
+        val urlsFlow = MutableStateFlow<List<ShortenedUrlEntity>>(emptyList())
+        shortenedUrls = urlsFlow.asStateFlow()
 
         viewModelScope.launch {
             repository.allDocuments.collect { list ->
                 docsFlow.value = list
             }
         }
+
+        viewModelScope.launch {
+            repository.allShortenedUrls.collect { list ->
+                urlsFlow.value = list
+            }
+        }
+
+        // Load favorite tools from local preferences
+        val prefs = application.getSharedPreferences("utility_suite_prefs", Context.MODE_PRIVATE)
+        val savedFavs = prefs.getStringSet("favorite_tool_ids", null)
+        _favoriteToolIds.value = savedFavs ?: setOf("doc_scanner", "pdf_to_txt", "qr_generator")
 
         // Initialize sample pages for instant reorganization preview
         loadInitialSamplePages()
@@ -180,6 +270,118 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeImageUri(uri: Uri) {
         _imageUris.value = _imageUris.value.filter { it != uri }
+    }
+
+    fun moveImageUp(index: Int) {
+        val current = _imageUris.value.toMutableList()
+        if (index > 0 && index < current.size) {
+            val item = current.removeAt(index)
+            current.add(index - 1, item)
+            _imageUris.value = current
+        }
+    }
+
+    fun moveImageDown(index: Int) {
+        val current = _imageUris.value.toMutableList()
+        if (index >= 0 && index < current.size - 1) {
+            val item = current.removeAt(index)
+            current.add(index + 1, item)
+            _imageUris.value = current
+        }
+    }
+
+    fun clearImageUris() {
+        _imageUris.value = emptyList()
+    }
+
+    private val _targetFormatResult = MutableStateFlow<File?>(null)
+    val targetFormatResult: StateFlow<File?> = _targetFormatResult.asStateFlow()
+
+    fun clearTargetFormatResult() {
+        _targetFormatResult.value = null
+    }
+
+    fun convertPdfToTargetFormat(
+        pdfFile: File,
+        targetFormat: String,
+        pageIndices: Set<Int> = emptySet()
+    ) {
+        viewModelScope.launch {
+            _isProcessing.value = true
+            try {
+                val context = getApplication<Application>()
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val cleanTitle = pdfFile.nameWithoutExtension.replace(" ", "_")
+                val exportDir = getExportDir(context)
+
+                val outputFile = when (targetFormat.uppercase()) {
+                    "DOCX", "WORD" -> {
+                        val pages = FormatConverter.extractTextByPages(context, pdfFile, pageIndices)
+                        val file = File(exportDir, "${cleanTitle}_$timestamp.docx")
+                        FormatConverter.createDocx(cleanTitle, pages, file)
+                    }
+                    "TXT", "TEXT" -> {
+                        val pages = FormatConverter.extractTextByPages(context, pdfFile, pageIndices)
+                        val file = File(exportDir, "${cleanTitle}_$timestamp.txt")
+                        FormatConverter.createPlainText(cleanTitle, pages, file)
+                    }
+                    "MD", "MARKDOWN" -> {
+                        val pages = FormatConverter.extractTextByPages(context, pdfFile, pageIndices)
+                        val file = File(exportDir, "${cleanTitle}_$timestamp.md")
+                        FormatConverter.createMarkdown(cleanTitle, pages, file)
+                    }
+                    "HTML", "WEBPAGE" -> {
+                        val pages = FormatConverter.extractTextByPages(context, pdfFile, pageIndices)
+                        val file = File(exportDir, "${cleanTitle}_$timestamp.html")
+                        FormatConverter.createHtml(cleanTitle, pages, file)
+                    }
+                    "CSV" -> {
+                        val pages = FormatConverter.extractTextByPages(context, pdfFile, pageIndices)
+                        val file = File(exportDir, "${cleanTitle}_$timestamp.csv")
+                        FormatConverter.createCsv(cleanTitle, pages, file)
+                    }
+                    "JSON" -> {
+                        val pages = FormatConverter.extractTextByPages(context, pdfFile, pageIndices)
+                        val file = File(exportDir, "${cleanTitle}_$timestamp.json")
+                        FormatConverter.createJson(cleanTitle, pages, file)
+                    }
+                    "ZIP" -> {
+                        val imgFiles = PdfEngine.exportPdfPagesAsImages(
+                            context = context,
+                            pdfFile = pdfFile,
+                            targetPageIndices = pageIndices,
+                            format = _exportFormat.value,
+                            resolution = _exportResolution.value
+                        )
+                        val zipFile = File(exportDir, "${cleanTitle}_Images_$timestamp.zip")
+                        FormatConverter.createZipArchive(imgFiles, zipFile)
+                    }
+                    else -> {
+                        val pages = FormatConverter.extractTextByPages(context, pdfFile, pageIndices)
+                        val file = File(exportDir, "${cleanTitle}_$timestamp.txt")
+                        FormatConverter.createPlainText(cleanTitle, pages, file)
+                    }
+                }
+
+                val doc = ConvertedDocument(
+                    title = "${cleanTitle}_$targetFormat",
+                    originalType = "PDF",
+                    targetType = targetFormat.uppercase(),
+                    filePath = outputFile.absolutePath,
+                    fileSizeFormatted = formatFileSize(outputFile.length()),
+                    pageCount = 1
+                )
+                val id = repository.saveDocument(doc)
+                _lastExportedDocument.value = doc.copy(id = id)
+                _targetFormatResult.value = outputFile
+                _statusMessage.value = "Converted PDF to $targetFormat successfully!"
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _statusMessage.value = "Conversion failed: ${e.message}"
+            } finally {
+                _isProcessing.value = false
+            }
+        }
     }
 
     fun loadSampleTemplate(type: String) {
@@ -304,6 +506,43 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 e.printStackTrace()
                 _statusMessage.value = "Error opening PDF file: ${e.message}"
+            } finally {
+                _isProcessing.value = false
+            }
+        }
+    }
+
+    fun loadPdfForReorganizationFromFile(file: File) {
+        viewModelScope.launch {
+            _isProcessing.value = true
+            try {
+                val context = getApplication<Application>()
+                val pages = PdfEngine.renderPdfPagesToBitmaps(context, file)
+                _reorganizerPages.value = pages
+                _statusMessage.value = "Loaded ${pages.size} PDF pages for editing"
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _statusMessage.value = "Error opening PDF: ${e.message}"
+            } finally {
+                _isProcessing.value = false
+            }
+        }
+    }
+
+    fun loadPdfIntoDocumentEditor(file: File, onLoaded: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isProcessing.value = true
+            try {
+                val context = getApplication<Application>()
+                val ocrResult = PdfEngine.performOcrOnPdf(context, file)
+                _editorTitle.value = file.nameWithoutExtension.replace(" ", "_")
+                _editorText.value = ocrResult.extractedText
+                _currentMode.value = ConversionMode.TEXT_TO_PDF
+                _statusMessage.value = "Extracted text loaded into Document Editor!"
+                onLoaded()
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _statusMessage.value = "Error extracting text: ${e.message}"
             } finally {
                 _isProcessing.value = false
             }
@@ -830,6 +1069,52 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
 
+                        BatchOperationType.PDF_TO_DOCX -> {
+                            val pages = FormatConverter.extractTextByPages(context, input)
+                            val docxFile = File(getExportDir(context), "BatchDocx_${cleanTitle}_$timestamp.docx")
+                            FormatConverter.createDocx(cleanTitle, pages, docxFile)
+
+                            val doc = ConvertedDocument(
+                                title = "BatchDocx_${cleanTitle}",
+                                originalType = "PDF",
+                                targetType = "DOCX",
+                                filePath = docxFile.absolutePath,
+                                fileSizeFormatted = formatFileSize(docxFile.length()),
+                                pageCount = pages.size.coerceAtLeast(1)
+                            )
+                            repository.saveDocument(doc)
+
+                            updatedQueue[i] = item.copy(
+                                status = BatchItemStatus.COMPLETED,
+                                progressMessage = "Converted to Word DOCX (${formatFileSize(docxFile.length())})",
+                                outputFile = docxFile
+                            )
+                            completedList.add(docxFile)
+                        }
+
+                        BatchOperationType.PDF_TO_HTML -> {
+                            val pages = FormatConverter.extractTextByPages(context, input)
+                            val htmlFile = File(getExportDir(context), "BatchWeb_${cleanTitle}_$timestamp.html")
+                            FormatConverter.createHtml(cleanTitle, pages, htmlFile)
+
+                            val doc = ConvertedDocument(
+                                title = "BatchWeb_${cleanTitle}",
+                                originalType = "PDF",
+                                targetType = "HTML",
+                                filePath = htmlFile.absolutePath,
+                                fileSizeFormatted = formatFileSize(htmlFile.length()),
+                                pageCount = pages.size.coerceAtLeast(1)
+                            )
+                            repository.saveDocument(doc)
+
+                            updatedQueue[i] = item.copy(
+                                status = BatchItemStatus.COMPLETED,
+                                progressMessage = "Converted to HTML web page (${formatFileSize(htmlFile.length())})",
+                                outputFile = htmlFile
+                            )
+                            completedList.add(htmlFile)
+                        }
+
                         BatchOperationType.PDF_TO_TEXT -> {
                             val pages = PdfEngine.renderPdfPagesToBitmaps(context, input)
                             val extractedText = pages.joinToString("\n\n--- Page Break ---\n\n") { "Page ${it.pageIndex + 1}:\n" + it.textContent }
@@ -1115,6 +1400,522 @@ class PdfViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearSyncStatusLog() {
         _syncStatusLog.value = null
+    }
+
+    /* -------------------------- FAVORITES -------------------------- */
+
+    fun toggleFavoriteTool(toolId: String) {
+        val current = _favoriteToolIds.value.toMutableSet()
+        if (current.contains(toolId)) {
+            current.remove(toolId)
+        } else {
+            current.add(toolId)
+        }
+        _favoriteToolIds.value = current
+        val prefs = getApplication<Application>().getSharedPreferences("utility_suite_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putStringSet("favorite_tool_ids", current).apply()
+    }
+
+    fun toggleDocumentFavorite(doc: ConvertedDocument) {
+        viewModelScope.launch {
+            repository.setFavorite(doc.id, !doc.isFavorite)
+        }
+    }
+
+    /* -------------------------- DOCUMENT SCANNER (ML KIT) -------------------------- */
+
+    fun saveScannedDocumentFromUris(pdfUri: Uri?, imageUris: List<Uri>) {
+        viewModelScope.launch {
+            _isProcessing.value = true
+            _scannerError.value = null
+            try {
+                val context = getApplication<Application>()
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val exportDir = getExportDir(context)
+                val outPdf = File(exportDir, "Scanned_Doc_$timestamp.pdf")
+
+                val pageThumbPaths = mutableListOf<String>()
+                withContext(Dispatchers.IO) {
+                    val thumbDir = File(context.cacheDir, "scan_thumbs_$timestamp")
+                    thumbDir.mkdirs()
+                    imageUris.forEachIndexed { idx, imgUri ->
+                        val thumbFile = File(thumbDir, "scan_page_${idx + 1}.jpg")
+                        FileActionsHelper.copyUriToFile(context, imgUri, thumbFile)
+                        pageThumbPaths.add(thumbFile.absolutePath)
+                    }
+                }
+
+                val pageCount: Int
+                if (pdfUri != null) {
+                    withContext(Dispatchers.IO) {
+                        FileActionsHelper.copyUriToFile(context, pdfUri, outPdf)
+                    }
+                    pageCount = imageUris.size.coerceAtLeast(1)
+                } else if (imageUris.isNotEmpty()) {
+                    pageCount = PdfEngine.generatePdfFromImages(
+                        context = context,
+                        imageUris = imageUris,
+                        options = PageFormatOptions(),
+                        outputFile = outPdf
+                    )
+                } else {
+                    throw IllegalStateException("No scanned pages were returned.")
+                }
+
+                val doc = ConvertedDocument(
+                    title = "Scanned_Doc_$timestamp",
+                    originalType = "SCAN",
+                    targetType = "PDF",
+                    filePath = outPdf.absolutePath,
+                    fileSizeFormatted = formatFileSize(outPdf.length()),
+                    pageCount = pageCount,
+                    thumbnailPath = pageThumbPaths.firstOrNull()
+                )
+                val id = repository.saveDocument(doc)
+                _lastExportedDocument.value = doc.copy(id = id)
+                _scannedDocFile.value = outPdf
+                _scannedPagePaths.value = pageThumbPaths
+                _statusMessage.value = "Scanned $pageCount page(s) saved to PDF!"
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _scannerError.value = e.message ?: "Failed to save scanned document."
+                _statusMessage.value = _scannerError.value
+            } finally {
+                _isProcessing.value = false
+            }
+        }
+    }
+
+    fun setScannerError(message: String?) {
+        _scannerError.value = message
+    }
+
+    fun clearScannedDoc() {
+        _scannedDocFile.value = null
+        _scannedPagePaths.value = emptyList()
+        _scannerError.value = null
+    }
+
+    /* -------------------------- IMAGE TO TEXT (ML KIT OCR) -------------------------- */
+
+    fun setOcrImageUris(uris: List<Uri>) {
+        _ocrImageUris.value = uris
+        _imageOcrError.value = null
+        _imageOcrSavedFile.value = null
+    }
+
+    fun addOcrImageUris(uris: List<Uri>) {
+        _ocrImageUris.value = (_ocrImageUris.value + uris).distinct()
+        _imageOcrError.value = null
+    }
+
+    fun removeOcrImageUri(uri: Uri) {
+        _ocrImageUris.value = _ocrImageUris.value.filter { it != uri }
+    }
+
+    fun updateImageOcrText(text: String) {
+        _imageOcrText.value = text
+    }
+
+    fun runImageToTextOcr() {
+        val uris = _ocrImageUris.value
+        if (uris.isEmpty()) {
+            _imageOcrError.value = "Please select or capture at least one image first."
+            return
+        }
+        viewModelScope.launch {
+            _isProcessing.value = true
+            _imageOcrError.value = null
+            _imageOcrSavedFile.value = null
+            _imageOcrProgress.value = 0 to uris.size
+
+            try {
+                val context = getApplication<Application>()
+                val extracted = withContext(Dispatchers.IO) {
+                    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                    val sb = StringBuilder()
+                    try {
+                        uris.forEachIndexed { idx, uri ->
+                            _imageOcrProgress.value = (idx + 1) to uris.size
+                            val inputStream = context.contentResolver.openInputStream(uri)
+                                ?: throw IllegalStateException("Cannot read image ${idx + 1}.")
+                            val bitmap = inputStream.use { BitmapFactory.decodeStream(it) }
+                                ?: throw IllegalStateException("Failed to decode image ${idx + 1}.")
+                            try {
+                                val image = InputImage.fromBitmap(bitmap, 0)
+                                val result = Tasks.await(recognizer.process(image))
+                                if (uris.size > 1) {
+                                    sb.append("--- Image ${idx + 1} ---\n")
+                                }
+                                if (result.text.isNotBlank()) {
+                                    sb.append(result.text.trim()).append("\n\n")
+                                } else {
+                                    sb.append("[No text recognized in image ${idx + 1}]\n\n")
+                                }
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                    } finally {
+                        recognizer.close()
+                    }
+                    sb.toString().trim()
+                }
+                _imageOcrText.value = extracted
+                _statusMessage.value = "Text extracted from ${uris.size} image(s)."
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _imageOcrError.value = e.message ?: "ML Kit OCR failed on the selected image."
+                _statusMessage.value = _imageOcrError.value
+            } finally {
+                _isProcessing.value = false
+                _imageOcrProgress.value = null
+            }
+        }
+    }
+
+    fun exportImageOcrAsTxt(text: String) {
+        if (text.isBlank()) {
+            _imageOcrError.value = "No text to save."
+            return
+        }
+        viewModelScope.launch {
+            _isProcessing.value = true
+            try {
+                val context = getApplication<Application>()
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val outFile = File(getExportDir(context), "ImageOCR_$timestamp.txt")
+                withContext(Dispatchers.IO) {
+                    outFile.writeText(text)
+                    PdfEngine.scanMediaFile(context, outFile)
+                }
+                val doc = ConvertedDocument(
+                    title = "ImageOCR_$timestamp",
+                    originalType = "IMAGE",
+                    targetType = "TXT",
+                    filePath = outFile.absolutePath,
+                    fileSizeFormatted = formatFileSize(outFile.length()),
+                    pageCount = _ocrImageUris.value.size.coerceAtLeast(1)
+                )
+                val id = repository.saveDocument(doc)
+                _lastExportedDocument.value = doc.copy(id = id)
+                _imageOcrSavedFile.value = outFile
+                _statusMessage.value = "Saved as ${outFile.name}"
+            } catch (e: Exception) {
+                _imageOcrError.value = e.message ?: "Failed to save TXT file."
+            } finally {
+                _isProcessing.value = false
+            }
+        }
+    }
+
+    fun exportImageOcrAsPdf(text: String) {
+        if (text.isBlank()) {
+            _imageOcrError.value = "No text to export."
+            return
+        }
+        viewModelScope.launch {
+            _isProcessing.value = true
+            try {
+                val context = getApplication<Application>()
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val outFile = File(getExportDir(context), "ImageOCR_$timestamp.pdf")
+                val pages = PdfEngine.generatePdfFromText(
+                    context = context,
+                    title = "OCR Extracted Text",
+                    text = text,
+                    options = _formatOptions.value,
+                    outputFile = outFile
+                )
+                PdfEngine.scanMediaFile(context, outFile)
+                val doc = ConvertedDocument(
+                    title = "ImageOCR_$timestamp",
+                    originalType = "IMAGE",
+                    targetType = "PDF",
+                    filePath = outFile.absolutePath,
+                    fileSizeFormatted = formatFileSize(outFile.length()),
+                    pageCount = pages
+                )
+                val id = repository.saveDocument(doc)
+                _lastExportedDocument.value = doc.copy(id = id)
+                _imageOcrSavedFile.value = outFile
+                _statusMessage.value = "Exported OCR text as PDF!"
+            } catch (e: Exception) {
+                _imageOcrError.value = e.message ?: "Failed to create PDF."
+            } finally {
+                _isProcessing.value = false
+            }
+        }
+    }
+
+    /* -------------------------- PDF TO TXT -------------------------- */
+
+    fun setPdfToTxtSourceFromUri(uri: Uri) {
+        viewModelScope.launch {
+            _isProcessing.value = true
+            _pdfToTxtError.value = null
+            _pdfToTxtOutputFile.value = null
+            _pdfToTxtExtractedText.value = ""
+            try {
+                val context = getApplication<Application>()
+                val tempFile = withContext(Dispatchers.IO) {
+                    val fileName = getUriFileName(context, uri) ?: "selected_${System.currentTimeMillis()}.pdf"
+                    val safeName = fileName.replace("[^a-zA-Z0-9._-]".toRegex(), "_")
+                    val cacheFile = File(context.cacheDir, "pdf2txt_$safeName")
+                    FileActionsHelper.copyUriToFile(context, uri, cacheFile)
+                }
+                _pdfToTxtSourceFile.value = tempFile
+                _statusMessage.value = "Loaded ${tempFile.name}"
+            } catch (e: Exception) {
+                _pdfToTxtError.value = "Could not open PDF: ${e.message}"
+            } finally {
+                _isProcessing.value = false
+            }
+        }
+    }
+
+    fun setPdfToTxtSourceFile(file: File) {
+        if (!file.exists()) {
+            _pdfToTxtError.value = "Selected PDF file no longer exists."
+            return
+        }
+        _pdfToTxtSourceFile.value = file
+        _pdfToTxtError.value = null
+        _pdfToTxtOutputFile.value = null
+        _pdfToTxtExtractedText.value = ""
+    }
+
+    fun updatePdfToTxtText(text: String) {
+        _pdfToTxtExtractedText.value = text
+    }
+
+    fun extractPdfToTxt(includePageHeaders: Boolean = true) {
+        val pdfFile = _pdfToTxtSourceFile.value
+        if (pdfFile == null || !pdfFile.exists()) {
+            _pdfToTxtError.value = "Please select a PDF document first."
+            return
+        }
+        viewModelScope.launch {
+            _isProcessing.value = true
+            _pdfToTxtError.value = null
+            _pdfToTxtOutputFile.value = null
+            _pdfToTxtProgress.value = 0 to 1
+            try {
+                val context = getApplication<Application>()
+                val pages = FormatConverter.extractTextByPages(
+                    context = context,
+                    pdfFile = pdfFile
+                ) { current, total ->
+                    _pdfToTxtProgress.value = current to total
+                }
+
+                if (pages.isEmpty()) {
+                    throw IllegalStateException("No readable pages found in this PDF.")
+                }
+
+                val extracted = if (includePageHeaders) {
+                    pages.joinToString("\n\n") { page ->
+                        val body = page.text.ifBlank { "[No text detected on page ${page.pageIndex + 1}]" }
+                        "=== Page ${page.pageIndex + 1} ===\n$body"
+                    }
+                } else {
+                    pages.mapNotNull { it.text.takeIf { t -> t.isNotBlank() } }.joinToString("\n\n")
+                }.ifBlank { "[No recognizable text found in this PDF]" }
+
+                _pdfToTxtExtractedText.value = extracted
+
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val cleanTitle = pdfFile.nameWithoutExtension.replace(" ", "_").removePrefix("pdf2txt_")
+                val outFile = File(getExportDir(context), "${cleanTitle}_$timestamp.txt")
+                withContext(Dispatchers.IO) {
+                    outFile.writeText(extracted)
+                    PdfEngine.scanMediaFile(context, outFile)
+                }
+
+                val doc = ConvertedDocument(
+                    title = "${cleanTitle}_TXT",
+                    originalType = "PDF",
+                    targetType = "TXT",
+                    filePath = outFile.absolutePath,
+                    fileSizeFormatted = formatFileSize(outFile.length()),
+                    pageCount = pages.size
+                )
+                val id = repository.saveDocument(doc)
+                _lastExportedDocument.value = doc.copy(id = id)
+                _pdfToTxtOutputFile.value = outFile
+                _statusMessage.value = "Converted ${pages.size} page(s) to TXT!"
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _pdfToTxtError.value = e.message ?: "Failed to convert PDF to TXT."
+                _statusMessage.value = _pdfToTxtError.value
+            } finally {
+                _isProcessing.value = false
+                _pdfToTxtProgress.value = null
+            }
+        }
+    }
+
+    fun saveEditedPdfToTxtFile(editedText: String) {
+        viewModelScope.launch {
+            try {
+                val context = getApplication<Application>()
+                val existing = _pdfToTxtOutputFile.value
+                val outFile = if (existing != null && existing.exists()) {
+                    existing
+                } else {
+                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                    File(getExportDir(context), "ExtractedText_$timestamp.txt")
+                }
+                withContext(Dispatchers.IO) {
+                    outFile.writeText(editedText)
+                    PdfEngine.scanMediaFile(context, outFile)
+                }
+                _pdfToTxtOutputFile.value = outFile
+                _statusMessage.value = "Updated ${outFile.name}"
+            } catch (e: Exception) {
+                _pdfToTxtError.value = "Could not save changes: ${e.message}"
+            }
+        }
+    }
+
+    /* -------------------------- QR TOOLS -------------------------- */
+
+    fun setQrInputText(text: String) {
+        _qrInputText.value = text
+    }
+
+    fun clearQrSavedFile() {
+        _qrSavedFile.value = null
+    }
+
+    fun saveQrCodePng(bitmap: Bitmap, label: String) {
+        viewModelScope.launch {
+            _isProcessing.value = true
+            try {
+                val context = getApplication<Application>()
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val outFile = File(getExportDir(context), "QRCode_$timestamp.png")
+                QrCodeUtils.saveQrBitmapAsPng(context, bitmap, outFile)
+                val doc = ConvertedDocument(
+                    title = if (label.isNotBlank()) "QR_${label.take(24)}" else "QRCode_$timestamp",
+                    originalType = "QR",
+                    targetType = "PNG",
+                    filePath = outFile.absolutePath,
+                    fileSizeFormatted = formatFileSize(outFile.length()),
+                    pageCount = 1,
+                    thumbnailPath = outFile.absolutePath
+                )
+                val id = repository.saveDocument(doc)
+                _lastExportedDocument.value = doc.copy(id = id)
+                _qrSavedFile.value = outFile
+                _statusMessage.value = "Saved QR code as ${outFile.name}"
+            } catch (e: Exception) {
+                _statusMessage.value = "Failed to save QR image: ${e.message}"
+            } finally {
+                _isProcessing.value = false
+            }
+        }
+    }
+
+    fun saveQrCodePdf(bitmap: Bitmap, caption: String) {
+        viewModelScope.launch {
+            _isProcessing.value = true
+            try {
+                val context = getApplication<Application>()
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val outFile = File(getExportDir(context), "QRCode_$timestamp.pdf")
+                QrCodeUtils.saveQrBitmapAsPdf(context, bitmap, caption, outFile)
+                val doc = ConvertedDocument(
+                    title = if (caption.isNotBlank()) "QR_PDF_${caption.take(20)}" else "QRCode_$timestamp",
+                    originalType = "QR",
+                    targetType = "PDF",
+                    filePath = outFile.absolutePath,
+                    fileSizeFormatted = formatFileSize(outFile.length()),
+                    pageCount = 1
+                )
+                val id = repository.saveDocument(doc)
+                _lastExportedDocument.value = doc.copy(id = id)
+                _qrSavedFile.value = outFile
+                _statusMessage.value = "Saved QR code as PDF!"
+            } catch (e: Exception) {
+                _statusMessage.value = "Failed to export QR PDF: ${e.message}"
+            } finally {
+                _isProcessing.value = false
+            }
+        }
+    }
+
+    fun saveScannedQrAsTextFile(content: String, onSaved: (File) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val context = getApplication<Application>()
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                val outFile = File(getExportDir(context), "QRScan_$timestamp.txt")
+                withContext(Dispatchers.IO) {
+                    outFile.writeText(content)
+                    PdfEngine.scanMediaFile(context, outFile)
+                }
+                val doc = ConvertedDocument(
+                    title = "QRScan_$timestamp",
+                    originalType = "QR",
+                    targetType = "TXT",
+                    filePath = outFile.absolutePath,
+                    fileSizeFormatted = formatFileSize(outFile.length()),
+                    pageCount = 1
+                )
+                repository.saveDocument(doc)
+                _statusMessage.value = "Saved scan result as ${outFile.name}"
+                onSaved(outFile)
+            } catch (e: Exception) {
+                _statusMessage.value = "Failed to save scan result: ${e.message}"
+            }
+        }
+    }
+
+    /* -------------------------- URL SHORTENER (is.gd) -------------------------- */
+
+    fun shortenUrl(rawUrl: String) {
+        viewModelScope.launch {
+            _urlShortenLoading.value = true
+            _urlShortenError.value = null
+            try {
+                val context = getApplication<Application>()
+                when (val res = UrlShortenerService.shortenUrl(context, rawUrl)) {
+                    is UrlShortenResult.Success -> {
+                        val entity = ShortenedUrlEntity(
+                            originalUrl = res.originalUrl,
+                            shortUrl = res.shortUrl
+                        )
+                        val id = repository.saveShortenedUrl(entity)
+                        _latestShortenedUrl.value = entity.copy(id = id)
+                        _statusMessage.value = "Short URL created!"
+                    }
+                    is UrlShortenResult.Error -> {
+                        _urlShortenError.value = res.message
+                    }
+                }
+            } finally {
+                _urlShortenLoading.value = false
+            }
+        }
+    }
+
+    fun deleteShortenedUrl(id: Long) {
+        viewModelScope.launch {
+            repository.deleteShortenedUrl(id)
+        }
+    }
+
+    fun clearShortenedUrls() {
+        viewModelScope.launch {
+            repository.clearShortenedUrls()
+            _latestShortenedUrl.value = null
+            _statusMessage.value = "URL history cleared"
+        }
+    }
+
+    fun clearUrlShortenError() {
+        _urlShortenError.value = null
     }
 }
 

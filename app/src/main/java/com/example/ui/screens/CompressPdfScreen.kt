@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
@@ -74,7 +75,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ConvertedDocument
 import com.example.util.CompressionLevel
+import com.example.util.FileActionsHelper
 import com.example.viewmodel.PdfViewModel
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
@@ -95,12 +98,28 @@ fun CompressPdfScreen(
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val historyDocuments by viewModel.historyDocuments.collectAsStateWithLifecycle()
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri?.let { viewModel.setCompressFileFromUri(it) }
+    }
+
+    val saveAsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { destUri ->
+        val outFile = compressionResult?.outputFile
+        if (destUri != null && outFile != null && outFile.exists()) {
+            FileActionsHelper.saveFileToDestinationUri(context, outFile, destUri)
+                .onSuccess {
+                    scope.launch { snackbarHostState.showSnackbar("Saved ${outFile.name} to chosen folder") }
+                }
+                .onFailure { err ->
+                    scope.launch { snackbarHostState.showSnackbar(err.message ?: "Failed to save PDF") }
+                }
+        }
     }
 
     LaunchedEffect(statusMessage) {
@@ -310,7 +329,12 @@ fun CompressPdfScreen(
                         CompressionResultCard(
                             result = result,
                             onPreview = { onNavigateToViewer(result.outputFile.absolutePath) },
-                            onShare = { sharePdfFile(context, result.outputFile) }
+                            onShare = {
+                                FileActionsHelper.shareFile(context, result.outputFile).onFailure { err ->
+                                    scope.launch { snackbarHostState.showSnackbar(err.message ?: "Unable to share PDF") }
+                                }
+                            },
+                            onSave = { saveAsLauncher.launch(result.outputFile.name) }
                         )
                     }
                 }
@@ -592,7 +616,8 @@ private fun CompressionLevelOptionCard(
 private fun CompressionResultCard(
     result: com.example.util.CompressionResult,
     onPreview: () -> Unit,
-    onShare: () -> Unit
+    onShare: () -> Unit,
+    onSave: () -> Unit
 ) {
     Surface(
         modifier = Modifier
@@ -703,7 +728,7 @@ private fun CompressionResultCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onPreview,
@@ -719,10 +744,10 @@ private fun CompressionResultCard(
                     Icon(
                         imageVector = Icons.Default.Visibility,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Preview")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Open", maxLines = 1)
                 }
 
                 OutlinedButton(
@@ -738,10 +763,29 @@ private fun CompressionResultCard(
                     Icon(
                         imageVector = Icons.Default.Share,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Share")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Share", maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onSave,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("save_compressed_pdf_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFF6750A4)
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Save,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Save", maxLines = 1)
                 }
             }
         }

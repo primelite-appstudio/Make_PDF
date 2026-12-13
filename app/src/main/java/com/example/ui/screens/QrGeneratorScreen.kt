@@ -382,7 +382,7 @@ fun QrGeneratorScreen(
                                         .background(Color(colorInt))
                                         .border(
                                             width = if (selected) 3.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else Color.LightGray,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                             shape = CircleShape
                                         )
                                         .clickable { selectedFgColor = colorInt }
@@ -424,7 +424,11 @@ fun QrGeneratorScreen(
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 if (isProcessing) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        strokeWidth = 2.dp
+                                    )
                                 } else {
                                     Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -465,7 +469,8 @@ fun QrGeneratorScreen(
                 item {
                     OutputFileActionsCard(
                         file = file,
-                        title = "QR File Created",
+                        title = "Success",
+                        subtitle = "${file.name} • Verified QR export",
                         onOpen = { onNavigateToViewer(file.absolutePath) },
                         onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                     )

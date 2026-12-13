@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -42,6 +41,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -53,22 +53,23 @@ fun SignaturePadDialog(
     onSignatureCaptured: (signatureName: String, color: Color) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val defaultInkColor = MaterialTheme.colorScheme.onSurface
     val currentPoints = remember { mutableStateListOf<Offset>() }
-    var selectedColor by remember { mutableStateOf(Color(0xFF1D1B20)) } // Default Black/Dark
+    var selectedColor by remember { mutableStateOf(defaultInkColor) }
 
     val signatureColors = listOf(
-        Color(0xFF1D1B20) to "Black",
-        Color(0xFF0D47A1) to "Royal Blue",
-        Color(0xFFB71C1C) to "Dark Red",
-        Color(0xFF1B5E20) to "Emerald Green",
-        Color(0xFF4A148C) to "Purple"
+        MaterialTheme.colorScheme.onSurface to "Ink",
+        MaterialTheme.colorScheme.primary to "Primary",
+        MaterialTheme.colorScheme.secondary to "Secondary",
+        MaterialTheme.colorScheme.tertiary to "Tertiary",
+        MaterialTheme.colorScheme.error to "Crimson"
     )
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(
                 modifier = Modifier
@@ -80,23 +81,22 @@ fun SignaturePadDialog(
                     Icon(
                         imageVector = Icons.Default.Draw,
                         contentDescription = null,
-                        tint = Color(0xFF6750A4),
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(end = 8.dp)
                     )
                     Text(
                         text = "Draw Electronic Signature",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF1C1B1F)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
                 Text(
                     text = "Select Ink Color & Sign below:",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF49454F)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                // Color selector for signature
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -104,6 +104,11 @@ fun SignaturePadDialog(
                 ) {
                     signatureColors.forEach { (color, label) ->
                         val isSelected = selectedColor == color
+                        val checkTint = if (color.luminance() > 0.5f) {
+                            MaterialTheme.colorScheme.surface
+                        } else {
+                            MaterialTheme.colorScheme.onPrimary
+                        }
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
@@ -111,7 +116,7 @@ fun SignaturePadDialog(
                                 .background(color)
                                 .border(
                                     width = if (isSelected) 3.dp else 1.dp,
-                                    color = if (isSelected) Color(0xFF6750A4) else Color.LightGray,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                     shape = CircleShape
                                 )
                                 .clickable { selectedColor = color },
@@ -121,7 +126,7 @@ fun SignaturePadDialog(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = label,
-                                    tint = Color.White,
+                                    tint = checkTint,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -129,13 +134,12 @@ fun SignaturePadDialog(
                     }
                 }
 
-                // Signature Canvas Pad
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(180.dp)
-                        .background(Color(0xFFFAFAFA), shape = RoundedCornerShape(12.dp))
-                        .border(1.dp, Color(0xFFD0BCFF), shape = RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), shape = RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, shape = RoundedCornerShape(12.dp))
                         .pointerInput(Unit) {
                             detectDragGestures(
                                 onDragStart = { offset ->
@@ -165,9 +169,9 @@ fun SignaturePadDialog(
 
                     if (currentPoints.isEmpty()) {
                         Text(
-                            text = "Sign Here ✍️",
+                            text = "Sign Here",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.LightGray,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.align(Alignment.Center)
                         )
                     }
@@ -198,10 +202,6 @@ fun SignaturePadDialog(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("apply_signature_button"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF6750A4),
-                            contentColor = Color.White
-                        ),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null)

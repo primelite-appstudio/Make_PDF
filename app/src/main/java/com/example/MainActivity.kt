@@ -20,20 +20,19 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.ui.screens.BatchProcessingScreen
 import com.example.ui.screens.CompressPdfScreen
+import com.example.ui.screens.ConversionHubScreen
 import com.example.ui.screens.DocumentEditorScreen
 import com.example.ui.screens.DocumentScannerScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ImageToTextScreen
 import com.example.ui.screens.PageReorganizerScreen
-import com.example.ui.screens.PdfConverterScreen
-import com.example.ui.screens.PdfToImagesScreen
-import com.example.ui.screens.PdfToTextScreen
 import com.example.ui.screens.QrGeneratorScreen
 import com.example.ui.screens.QrScannerScreen
 import com.example.ui.screens.UrlShortenerScreen
 import com.example.ui.screens.ViewerScreen
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.ThemeMode
 import com.example.viewmodel.PdfViewModel
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -48,8 +47,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            val isDarkModeState by viewModel.isDarkMode.collectAsStateWithLifecycle()
-            val useDarkTheme = isDarkModeState ?: isSystemInDarkTheme()
+            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val useDarkTheme = when (themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> systemDark
+            }
 
             MyApplicationTheme(darkTheme = useDarkTheme) {
                 Surface(
@@ -82,14 +86,12 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
                 onNavigateToEditor = { navController.navigate("editor") },
                 onNavigateToReorganizer = { navController.navigate("reorganizer") },
                 onNavigateToCompress = { navController.navigate("compress") },
-                onNavigateToPdfToImages = { navController.navigate("pdf_to_images") },
-                onNavigateToConverter = { navController.navigate("convert_pdf") },
+                onNavigateToConversionHub = { navController.navigate("conversion_hub") },
                 onNavigateToBatch = { navController.navigate("batch") },
                 onNavigateToHistory = { navController.navigate("history") },
                 onNavigateToViewer = navigateToViewer,
                 onNavigateToDocScanner = { navController.navigate("doc_scanner") },
                 onNavigateToImageToText = { navController.navigate("image_to_text") },
-                onNavigateToPdfToTxt = { navController.navigate("pdf_to_txt") },
                 onNavigateToQrScanner = { navController.navigate("qr_scanner") },
                 onNavigateToQrGenerator = { prefill ->
                     if (!prefill.isNullOrBlank()) {
@@ -101,31 +103,52 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             )
         }
 
+        composable("conversion_hub") {
+            val detectedFile by viewModel.hubDetectedFile.collectAsStateWithLifecycle()
+            val selectedTarget by viewModel.hubSelectedTarget.collectAsStateWithLifecycle()
+            val selectedPdfImagePage by viewModel.hubPdfImagePageIndex.collectAsStateWithLifecycle()
+            val isBusy by viewModel.hubBusy.collectAsStateWithLifecycle()
+            val progress by viewModel.hubProgress.collectAsStateWithLifecycle()
+            val progressMessage by viewModel.hubProgressMessage.collectAsStateWithLifecycle()
+            val conversionResult by viewModel.hubResult.collectAsStateWithLifecycle()
+            val errorMessage by viewModel.hubError.collectAsStateWithLifecycle()
+
+            ConversionHubScreen(
+                detectedFile = detectedFile,
+                selectedTarget = selectedTarget,
+                selectedPdfImagePage = selectedPdfImagePage,
+                isBusy = isBusy,
+                progress = progress,
+                progressMessage = progressMessage,
+                conversionResult = conversionResult,
+                errorMessage = errorMessage,
+                onBack = { navController.popBackStack() },
+                onFilePicked = { uri -> viewModel.inspectFileForHubFromUri(uri) },
+                onSelectTarget = { fmt -> viewModel.selectHubTarget(fmt) },
+                onSelectPdfImagePage = { pageIdx -> viewModel.selectHubPdfImagePage(pageIdx) },
+                onConvertClick = { viewModel.convertHubFile() },
+                onClearError = { viewModel.clearHubError() },
+                onOpenViewer = { outFile -> navigateToViewer(outFile.absolutePath) }
+            )
+        }
+
         composable("doc_scanner") {
             DocumentScannerScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
                 onNavigateToViewer = navigateToViewer,
-                onNavigateToPdfToTxt = {
+                onNavigateToConversionHub = {
                     val scannedFile = viewModel.scannedDocFile.value
                     if (scannedFile != null && scannedFile.exists()) {
-                        viewModel.setPdfToTxtSourceFile(scannedFile)
+                        viewModel.inspectFileForHubFromFile(scannedFile)
                     }
-                    navController.navigate("pdf_to_txt")
+                    navController.navigate("conversion_hub")
                 }
             )
         }
 
         composable("image_to_text") {
             ImageToTextScreen(
-                viewModel = viewModel,
-                onBack = { navController.popBackStack() },
-                onNavigateToViewer = navigateToViewer
-            )
-        }
-
-        composable("pdf_to_txt") {
-            PdfToTextScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
                 onNavigateToViewer = navigateToViewer
@@ -190,14 +213,6 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             )
         }
 
-        composable("pdf_to_images") {
-            PdfToImagesScreen(
-                viewModel = viewModel,
-                onBack = { navController.popBackStack() },
-                onNavigateToViewer = navigateToViewer
-            )
-        }
-
         composable("compress") {
             CompressPdfScreen(
                 viewModel = viewModel,
@@ -230,14 +245,6 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
             )
         }
 
-        composable("convert_pdf") {
-            PdfConverterScreen(
-                viewModel = viewModel,
-                onBack = { navController.popBackStack() },
-                onNavigateToViewer = navigateToViewer
-            )
-        }
-
         composable(
             route = "viewer/{encodedPath}",
             arguments = listOf(navArgument("encodedPath") { type = NavType.StringType })
@@ -248,7 +255,7 @@ fun PdfAppNavigation(viewModel: PdfViewModel) {
                 filePath = decodedPath,
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onNavigateToConverter = { navController.navigate("convert_pdf") },
+                onNavigateToConverter = { navController.navigate("conversion_hub") },
                 onNavigateToReorganizer = { navController.navigate("reorganizer") },
                 onNavigateToEditor = { navController.navigate("editor") }
             )

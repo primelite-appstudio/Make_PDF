@@ -64,7 +64,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +75,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.ui.components.OutputFileActionsCard
+import com.example.ui.theme.extendedColors
 import com.example.util.FileActionsHelper
 import com.example.viewmodel.PdfViewModel
 import kotlinx.coroutines.launch
@@ -257,7 +257,7 @@ fun ImageToTextScreen(
                                         )
                                         Surface(
                                             shape = CircleShape,
-                                            color = Color.Black.copy(alpha = 0.65f),
+                                            color = MaterialTheme.extendedColors.overlayScrim,
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
                                                 .padding(4.dp)
@@ -270,7 +270,7 @@ fun ImageToTextScreen(
                                                 Icon(
                                                     imageVector = Icons.Default.Close,
                                                     contentDescription = "Remove image",
-                                                    tint = Color.White,
+                                                    tint = MaterialTheme.extendedColors.onOverlayScrim,
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                             }
@@ -307,7 +307,7 @@ fun ImageToTextScreen(
                             if (isProcessing && ocrProgress != null) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -465,7 +465,8 @@ fun ImageToTextScreen(
                 item {
                     OutputFileActionsCard(
                         file = file,
-                        title = "OCR File Exported",
+                        title = "Success",
+                        subtitle = "${file.name} • Verified OCR export",
                         onOpen = { onNavigateToViewer(file.absolutePath) },
                         onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                     )

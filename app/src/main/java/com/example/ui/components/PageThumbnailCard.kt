@@ -1,9 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +23,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.RotateRight
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -38,8 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -70,7 +65,7 @@ fun PageThumbnailCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(
             modifier = Modifier
@@ -78,14 +73,13 @@ fun PageThumbnailCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Drag Handle & Index
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.DragHandle,
-                    contentDescription = "Drag to reorder",
+                    contentDescription = "Reorder page",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(24.dp)
                 )
@@ -100,7 +94,7 @@ fun PageThumbnailCard(
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = "${pageIndex + 1}",
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onPrimary,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                         )
                     }
@@ -109,14 +103,13 @@ fun PageThumbnailCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // Thumbnail Preview Box
             Box(
                 modifier = Modifier
                     .width(80.dp)
                     .aspectRatio(0.72f)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White)
-                    .border(1.dp, Color.LightGray, RoundedCornerShape(8.dp)),
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (page.isBlankPage || page.bitmapPath == null) {
@@ -129,13 +122,13 @@ fun PageThumbnailCard(
                             text = "BLANK PAGE",
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.Gray,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = page.textContent,
                             fontSize = 8.sp,
-                            color = Color.DarkGray,
+                            color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                             maxLines = 2
                         )
@@ -161,7 +154,7 @@ fun PageThumbnailCard(
                     ) {
                         Text(
                             text = "${page.rotationDegrees.toInt()}°",
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSecondary,
                             fontSize = 8.sp,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                         )
@@ -171,10 +164,7 @@ fun PageThumbnailCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // Page info & action buttons
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (page.isBlankPage) "Blank Note Page" else "Page ${pageIndex + 1} of $totalCount",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -204,7 +194,7 @@ fun PageThumbnailCard(
                         Icon(
                             imageVector = Icons.Default.ArrowUpward,
                             contentDescription = "Move Up",
-                            tint = if (pageIndex > 0) MaterialTheme.colorScheme.primary else Color.Gray,
+                            tint = if (pageIndex > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -219,7 +209,7 @@ fun PageThumbnailCard(
                         Icon(
                             imageVector = Icons.Default.ArrowDownward,
                             contentDescription = "Move Down",
-                            tint = if (pageIndex < totalCount - 1) MaterialTheme.colorScheme.primary else Color.Gray,
+                            tint = if (pageIndex < totalCount - 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }

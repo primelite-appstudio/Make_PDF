@@ -3,18 +3,40 @@ package com.example.data.model
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+enum class HistoryTaskType(val id: String, val label: String) {
+    ALL("ALL", "All"),
+    CONVERSION("CONVERSION", "Conversion"),
+    SCAN("SCAN", "Scan"),
+    OCR("OCR", "OCR"),
+    QR_SCAN("QR_SCAN", "QR Scan"),
+    QR_CREATE("QR_CREATE", "QR Create"),
+    SHORT_LINK("SHORT_LINK", "Short Link"),
+    COMPRESS("COMPRESS", "Compress"),
+    MERGE("MERGE", "Merge"),
+    EDIT("EDIT", "Edit");
+
+    companion object {
+        fun fromId(id: String?): HistoryTaskType {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: CONVERSION
+        }
+    }
+}
+
 @Entity(tableName = "converted_documents")
 data class ConvertedDocument(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
-    val originalType: String, // "TXT", "IMAGE", "PDF", "HTML", "DOCX", "SCAN", "QR"
-    val targetType: String,   // "PDF", "IMAGES", "TXT", "MD", "PNG"
+    val originalType: String, // "TXT", "IMAGE", "PDF", "HTML", "DOCX", "SCAN", "QR", "URL"
+    val targetType: String,   // "PDF", "IMAGES", "TXT", "MD", "PNG", etc.
     val filePath: String,
     val fileSizeFormatted: String,
     val pageCount: Int,
     val timestamp: Long = System.currentTimeMillis(),
     val thumbnailPath: String? = null,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val taskType: String = HistoryTaskType.CONVERSION.id,
+    val resultSummary: String = "",
+    val textPayload: String = ""
 )
 
 data class DocumentPage(

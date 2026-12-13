@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,14 +36,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,11 +50,24 @@ import androidx.compose.ui.unit.sp
 fun DragDropBox(
     onFilesPicked: (List<Uri>) -> Unit,
     onPdfPicked: (Uri) -> Unit,
+    onAnyFilePicked: ((Uri) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var isHovered by remember { mutableStateOf(false) }
+    val isHovered by remember { mutableStateOf(false) }
 
-    val filePicker = rememberLauncherForActivityResult(
+    val anyFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            if (onAnyFilePicked != null) {
+                onAnyFilePicked(uri)
+            } else {
+                onFilesPicked(listOf(uri))
+            }
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris ->
         if (uris.isNotEmpty()) {
@@ -86,11 +95,11 @@ fun DragDropBox(
             .clip(RoundedCornerShape(28.dp))
             .border(
                 width = 2.dp,
-                color = Color(0xFF6750A4).copy(alpha = 0.3f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                 shape = RoundedCornerShape(28.dp)
             )
-            .clickable { filePicker.launch("*/*") },
-        color = Color(0xFFEADDFF),
+            .clickable { anyFilePicker.launch(arrayOf("*/*")) },
+        color = MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(28.dp)
     ) {
         Column(
@@ -104,13 +113,13 @@ fun DragDropBox(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFD0BCFF)),
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.CloudUpload,
                     contentDescription = "Upload Files",
-                    tint = Color(0xFF21005D),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(30.dp)
                 )
             }
@@ -118,20 +127,20 @@ fun DragDropBox(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Drop files or Tap to upload",
+                text = "Tap to Convert Any File",
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 18.sp
                 ),
-                color = Color(0xFF21005D)
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
 
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "DOCX, JPG, TXT, PNG, XLSX to PDF",
+                text = "PDF, DOCX, ODT, XLSX, PPTX, HTML, MD, RTF, JPG, PNG",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFF21005D).copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                 textAlign = TextAlign.Center
             )
 
@@ -143,10 +152,10 @@ fun DragDropBox(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = { filePicker.launch("image/*") },
+                    onClick = { imagePicker.launch("image/*") },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF6750A4),
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.testTag("select_images_button")
@@ -165,9 +174,9 @@ fun DragDropBox(
                 OutlinedButton(
                     onClick = { pdfPicker.launch("application/pdf") },
                     shape = RoundedCornerShape(16.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF6750A4)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFF21005D)
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ),
                     modifier = Modifier.testTag("select_pdf_button")
                 ) {
@@ -175,7 +184,7 @@ fun DragDropBox(
                         imageVector = Icons.Default.PictureAsPdf,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = Color(0xFF6750A4)
+                        tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Open PDF")

@@ -71,7 +71,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -84,6 +83,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.components.OutputFileActionsCard
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.extendedColors
 import com.example.util.FileActionsHelper
 import com.example.viewmodel.PdfViewModel
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -153,8 +153,11 @@ fun QrScannerScreen(
                     .addOnSuccessListener { barcodes ->
                         val first = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }
                         if (first != null) {
-                            scannedValue = first.rawValue
-                            scannedFormatLabel = classifyBarcodeType(first)
+                            val raw = first.rawValue!!
+                            val fmt = classifyBarcodeType(first)
+                            scannedValue = raw
+                            scannedFormatLabel = fmt
+                            viewModel.logQrScanResult(raw, fmt)
                         } else {
                             scanError = "No QR code or barcode detected in the selected image."
                         }
@@ -263,7 +266,7 @@ fun QrScannerScreen(
                                     .fillMaxWidth()
                                     .height(340.dp)
                                     .clip(RoundedCornerShape(22.dp))
-                                    .background(Color.Black)
+                                    .background(MaterialTheme.colorScheme.scrim)
                             ) {
                                 QrCameraPreview(
                                     barcodeScanner = barcodeScanner,
@@ -273,9 +276,12 @@ fun QrScannerScreen(
                                     },
                                     onBarcodeDetected = { barcode ->
                                         if (scannedValue == null && !barcode.rawValue.isNullOrBlank()) {
-                                            scannedValue = barcode.rawValue
-                                            scannedFormatLabel = classifyBarcodeType(barcode)
+                                            val raw = barcode.rawValue!!
+                                            val fmt = classifyBarcodeType(barcode)
+                                            scannedValue = raw
+                                            scannedFormatLabel = fmt
                                             scanError = null
+                                            viewModel.logQrScanResult(raw, fmt)
                                         }
                                     },
                                     onError = { errMsg ->
@@ -290,13 +296,13 @@ fun QrScannerScreen(
                                         .align(Alignment.Center)
                                         .border(
                                             width = 2.5.dp,
-                                            color = Color(0xFF38BDF8),
+                                            color = MaterialTheme.colorScheme.primary,
                                             shape = RoundedCornerShape(20.dp)
                                         )
                                 )
 
                                 Surface(
-                                    color = Color.Black.copy(alpha = 0.65f),
+                                    color = MaterialTheme.extendedColors.overlayScrim,
                                     shape = RoundedCornerShape(50),
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
@@ -304,7 +310,7 @@ fun QrScannerScreen(
                                 ) {
                                     Text(
                                         text = "Point camera at a QR code or barcode",
-                                        color = Color.White,
+                                        color = MaterialTheme.extendedColors.onOverlayScrim,
                                         style = MaterialTheme.typography.labelMedium,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                                     )
@@ -580,7 +586,8 @@ fun QrScannerScreen(
                 item {
                     OutputFileActionsCard(
                         file = file,
-                        title = "Scan Saved as Text",
+                        title = "Success",
+                        subtitle = "${file.name} • Scan saved as text",
                         onOpen = { onNavigateToViewer(file.absolutePath) },
                         onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                     )

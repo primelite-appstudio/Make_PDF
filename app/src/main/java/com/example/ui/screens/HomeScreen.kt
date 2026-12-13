@@ -30,7 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Compress
@@ -39,7 +41,6 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LightMode
@@ -53,11 +54,13 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TextSnippet
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -95,6 +98,8 @@ import com.example.data.model.ConversionMode
 import com.example.data.model.ConvertedDocument
 import com.example.ui.components.DragDropBox
 import com.example.ui.components.SyncSettingsBottomSheet
+import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.extendedColors
 import com.example.util.FileActionsHelper
 import com.example.viewmodel.PdfViewModel
 import kotlinx.coroutines.launch
@@ -108,13 +113,17 @@ enum class UtilityCategory(val label: String) {
     PHONE_TOOLS("Phone Tools")
 }
 
+private enum class ToolAccentRole {
+    PRIMARY, SECONDARY, TERTIARY, SUCCESS, WARNING
+}
+
 private data class UtilityToolItem(
     val id: String,
     val title: String,
     val subtitle: String,
     val category: UtilityCategory,
     val icon: ImageVector,
-    val accentColor: Color,
+    val accentRole: ToolAccentRole,
     val keywords: String,
     val badge: String? = null,
     val onClick: () -> Unit
@@ -127,14 +136,12 @@ fun HomeScreen(
     onNavigateToEditor: () -> Unit,
     onNavigateToReorganizer: () -> Unit,
     onNavigateToCompress: () -> Unit,
-    onNavigateToPdfToImages: () -> Unit,
-    onNavigateToConverter: () -> Unit,
+    onNavigateToConversionHub: () -> Unit,
     onNavigateToBatch: () -> Unit,
     onNavigateToHistory: () -> Unit,
     onNavigateToViewer: (String) -> Unit,
     onNavigateToDocScanner: () -> Unit,
     onNavigateToImageToText: () -> Unit,
-    onNavigateToPdfToTxt: () -> Unit,
     onNavigateToQrScanner: () -> Unit,
     onNavigateToQrGenerator: (String?) -> Unit,
     onNavigateToUrlShortener: () -> Unit,
@@ -148,11 +155,10 @@ fun HomeScreen(
     val favoriteToolIds by viewModel.favoriteToolIds.collectAsStateWithLifecycle()
     val webDavConfig by viewModel.webDavConfig.collectAsStateWithLifecycle()
     val localSyncConfig by viewModel.localSyncConfig.collectAsStateWithLifecycle()
-    val isDarkModeState by viewModel.isDarkMode.collectAsStateWithLifecycle()
-    val systemInDark = isSystemInDarkTheme()
-    val isDarkActive = isDarkModeState ?: systemInDark
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
 
     var showSyncSettings by remember { mutableStateOf(false) }
+    var showThemeMenu by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(UtilityCategory.ALL) }
     var filePendingSave by remember { mutableStateOf<File?>(null) }
@@ -175,13 +181,11 @@ fun HomeScreen(
 
     val allTools = remember(
         onNavigateToDocScanner,
-        onNavigateToPdfToTxt,
-        onNavigateToConverter,
+        onNavigateToConversionHub,
         onNavigateToEditor,
         onNavigateToReorganizer,
         onNavigateToCompress,
         onNavigateToImageToText,
-        onNavigateToPdfToImages,
         onNavigateToQrScanner,
         onNavigateToQrGenerator,
         onNavigateToUrlShortener,
@@ -191,47 +195,35 @@ fun HomeScreen(
         listOf(
             // DOCUMENTS
             UtilityToolItem(
+                id = "conversion_hub",
+                title = "Conversion Hub",
+                subtitle = "Auto-detect & convert 14 docs, sheets, slides & images",
+                category = UtilityCategory.DOCUMENTS,
+                icon = Icons.Default.SwapHoriz,
+                accentRole = ToolAccentRole.PRIMARY,
+                keywords = "convert pdf docx odt rtf txt html md xlsx csv ods pptx odp jpg png hub",
+                badge = "14 Formats",
+                onClick = onNavigateToConversionHub
+            ),
+            UtilityToolItem(
                 id = "doc_scanner",
                 title = "Document Scanner",
                 subtitle = "Scan pages cleanly with ML Kit to PDF",
                 category = UtilityCategory.DOCUMENTS,
                 icon = Icons.Default.DocumentScanner,
-                accentColor = Color(0xFF0EA5E9),
+                accentRole = ToolAccentRole.TERTIARY,
                 keywords = "scan camera document mlkit pdf edge crop",
                 badge = "On-Device",
                 onClick = onNavigateToDocScanner
             ),
             UtilityToolItem(
-                id = "pdf_to_txt",
-                title = "PDF to TXT",
-                subtitle = "Extract editable plain text from PDF pages",
-                category = UtilityCategory.DOCUMENTS,
-                icon = Icons.Default.TextFields,
-                accentColor = Color(0xFF10B981),
-                keywords = "pdf text txt extract ocr copy",
-                onClick = onNavigateToPdfToTxt
-            ),
-            UtilityToolItem(
-                id = "convert_pdf",
-                title = "PDF to Top Formats",
-                subtitle = "Convert PDF to DOCX, MD, HTML, CSV, JSON & ZIP",
-                category = UtilityCategory.DOCUMENTS,
-                icon = Icons.Default.Article,
-                accentColor = Color(0xFF2563EB),
-                keywords = "word docx markdown html csv json zip convert",
-                onClick = {
-                    viewModel.setMode(ConversionMode.PDF_TO_FORMATS)
-                    onNavigateToConverter()
-                }
-            ),
-            UtilityToolItem(
                 id = "editor_text",
-                title = "Edit & Format Text",
-                subtitle = "Write, style paper, watermarks & create PDF",
+                title = "Rich Text Editor",
+                subtitle = "Format headings, lists, styles & export PDF/DOCX/TXT",
                 category = UtilityCategory.DOCUMENTS,
                 icon = Icons.Default.TextSnippet,
-                accentColor = Color(0xFF6750A4),
-                keywords = "text write editor watermark style font pdf",
+                accentRole = ToolAccentRole.SECONDARY,
+                keywords = "text write editor watermark style font pdf docx txt",
                 onClick = {
                     viewModel.setMode(ConversionMode.TEXT_TO_PDF)
                     onNavigateToEditor()
@@ -243,7 +235,7 @@ fun HomeScreen(
                 subtitle = "Reorder, rotate, duplicate or split pages",
                 category = UtilityCategory.DOCUMENTS,
                 icon = Icons.Default.Reorder,
-                accentColor = Color(0xFF0284C7),
+                accentRole = ToolAccentRole.PRIMARY,
                 keywords = "merge split rotate delete reorder pages pdf",
                 onClick = {
                     viewModel.setMode(ConversionMode.PDF_ORGANIZER)
@@ -256,7 +248,7 @@ fun HomeScreen(
                 subtitle = "Reduce PDF file size while keeping clarity",
                 category = UtilityCategory.DOCUMENTS,
                 icon = Icons.Default.Compress,
-                accentColor = Color(0xFFE11D48),
+                accentRole = ToolAccentRole.WARNING,
                 keywords = "compress shrink optimize size reduce pdf",
                 onClick = {
                     viewModel.setMode(ConversionMode.COMPRESS_PDF)
@@ -271,7 +263,7 @@ fun HomeScreen(
                 subtitle = "Recognize & copy text from photos on-device",
                 category = UtilityCategory.MEDIA,
                 icon = Icons.Default.ImageSearch,
-                accentColor = Color(0xFF7C3AED),
+                accentRole = ToolAccentRole.TERTIARY,
                 keywords = "ocr photo camera image text extract mlkit",
                 badge = "ML Kit",
                 onClick = onNavigateToImageToText
@@ -282,24 +274,11 @@ fun HomeScreen(
                 subtitle = "Zero-border photos to multi-page PDF",
                 category = UtilityCategory.MEDIA,
                 icon = Icons.Default.AddPhotoAlternate,
-                accentColor = Color(0xFFDB2777),
+                accentRole = ToolAccentRole.SECONDARY,
                 keywords = "jpg png photo image borderless pdf",
                 onClick = {
                     viewModel.setMode(ConversionMode.IMAGE_TO_PDF)
                     onNavigateToEditor()
-                }
-            ),
-            UtilityToolItem(
-                id = "pdf_to_images",
-                title = "PDF to Images",
-                subtitle = "Export PDF pages as high-res PNG or JPG",
-                category = UtilityCategory.MEDIA,
-                icon = Icons.Default.Image,
-                accentColor = Color(0xFF9333EA),
-                keywords = "pdf png jpg image extract resolution",
-                onClick = {
-                    viewModel.setMode(ConversionMode.PDF_TO_IMAGES)
-                    onNavigateToPdfToImages()
                 }
             ),
 
@@ -310,7 +289,7 @@ fun HomeScreen(
                 subtitle = "Scan live with camera or from gallery image",
                 category = UtilityCategory.DAILY_TOOLS,
                 icon = Icons.Default.QrCodeScanner,
-                accentColor = Color(0xFF0D9488),
+                accentRole = ToolAccentRole.SUCCESS,
                 keywords = "qr barcode scan camera url link wifi",
                 onClick = onNavigateToQrScanner
             ),
@@ -320,18 +299,18 @@ fun HomeScreen(
                 subtitle = "Generate QR codes & save as PNG or PDF",
                 category = UtilityCategory.DAILY_TOOLS,
                 icon = Icons.Default.QrCode2,
-                accentColor = Color(0xFF4F46E5),
+                accentRole = ToolAccentRole.PRIMARY,
                 keywords = "qr generator create png pdf share",
                 onClick = { onNavigateToQrGenerator(null) }
             ),
             UtilityToolItem(
                 id = "url_shortener",
                 title = "URL Shortener",
-                subtitle = "Shorten links via is.gd with QR & history",
+                subtitle = "Shorten links via is.gd / v.gd with QR & history",
                 category = UtilityCategory.DAILY_TOOLS,
                 icon = Icons.Default.Link,
-                accentColor = Color(0xFFEA580C),
-                keywords = "url link shortener is.gd shorten share",
+                accentRole = ToolAccentRole.WARNING,
+                keywords = "url link shortener is.gd v.gd shorten share",
                 badge = "Online",
                 onClick = onNavigateToUrlShortener
             ),
@@ -343,7 +322,7 @@ fun HomeScreen(
                 subtitle = "Convert or compress multiple files at once",
                 category = UtilityCategory.PHONE_TOOLS,
                 icon = Icons.Default.Layers,
-                accentColor = Color(0xFF6366F1),
+                accentRole = ToolAccentRole.SECONDARY,
                 keywords = "batch bulk queue multi compress convert",
                 onClick = {
                     viewModel.setMode(ConversionMode.BATCH_CONVERT)
@@ -353,11 +332,11 @@ fun HomeScreen(
             UtilityToolItem(
                 id = "history",
                 title = "Files & History",
-                subtitle = "Open, share, save & favorite saved outputs",
+                subtitle = "Open, share, save & filter all completed tasks",
                 category = UtilityCategory.PHONE_TOOLS,
                 icon = Icons.Default.History,
-                accentColor = Color(0xFF059669),
-                keywords = "files history recent exports open share save",
+                accentRole = ToolAccentRole.SUCCESS,
+                keywords = "files history recent exports open share save filter",
                 onClick = onNavigateToHistory
             ),
             UtilityToolItem(
@@ -366,7 +345,7 @@ fun HomeScreen(
                 subtitle = "Manage WebDAV & local auto-export paths",
                 category = UtilityCategory.PHONE_TOOLS,
                 icon = Icons.Default.CloudSync,
-                accentColor = Color(0xFF0284C7),
+                accentRole = ToolAccentRole.TERTIARY,
                 keywords = "backup folder export sync webdav storage",
                 onClick = { showSyncSettings = true }
             )
@@ -467,14 +446,49 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = { viewModel.toggleDarkMode(!isDarkActive) },
-                        modifier = Modifier.testTag("dark_mode_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isDarkActive) Icons.Default.LightMode else Icons.Default.DarkMode,
-                            contentDescription = if (isDarkActive) "Switch to Light Mode" else "Switch to Dark Mode"
-                        )
+                    Box {
+                        IconButton(
+                            onClick = { showThemeMenu = true },
+                            modifier = Modifier.testTag("theme_mode_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = when (themeMode) {
+                                    ThemeMode.LIGHT -> Icons.Default.LightMode
+                                    ThemeMode.DARK -> Icons.Default.DarkMode
+                                    ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                                },
+                                contentDescription = "Theme: ${themeMode.label}"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showThemeMenu,
+                            onDismissRequest = { showThemeMenu = false }
+                        ) {
+                            ThemeMode.entries.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = { Text("${mode.label} Theme") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = when (mode) {
+                                                ThemeMode.LIGHT -> Icons.Default.LightMode
+                                                ThemeMode.DARK -> Icons.Default.DarkMode
+                                                ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                                            },
+                                            contentDescription = null
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (themeMode == mode) {
+                                            Icon(Icons.Default.Check, contentDescription = "Selected")
+                                        }
+                                    },
+                                    onClick = {
+                                        viewModel.setThemeMode(mode)
+                                        showThemeMenu = false
+                                    }
+                                )
+                            }
+                        }
                     }
                     IconButton(
                         onClick = { showSyncSettings = true },
@@ -571,7 +585,7 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Filled.Star,
                                     contentDescription = null,
-                                    tint = Color(0xFFF59E0B),
+                                    tint = MaterialTheme.extendedColors.warning,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -603,24 +617,34 @@ fun HomeScreen(
                             favoriteDocs.take(3).forEach { doc ->
                                 RecentFileItem(
                                     doc = doc,
-                                    onOpen = { onNavigateToViewer(doc.filePath) },
+                                    onOpen = {
+                                        if (doc.filePath.isNotBlank() && File(doc.filePath).exists()) {
+                                            onNavigateToViewer(doc.filePath)
+                                        } else if (!doc.textPayload.isNullOrBlank() && doc.textPayload.startsWith("http", true)) {
+                                            FileActionsHelper.openUrlInBrowser(context, doc.textPayload)
+                                        } else {
+                                            onNavigateToHistory()
+                                        }
+                                    },
                                     onShare = {
-                                        val f = File(doc.filePath)
-                                        if (f.exists()) {
+                                        val f = if (doc.filePath.isNotBlank()) File(doc.filePath) else null
+                                        if (f != null && f.exists()) {
                                             FileActionsHelper.shareFile(context, f).onFailure {
                                                 scope.launch { snackbarHostState.showSnackbar(it.message ?: "Unable to share") }
                                             }
+                                        } else if (!doc.textPayload.isNullOrBlank()) {
+                                            FileActionsHelper.shareText(context, doc.textPayload, doc.title)
                                         } else {
                                             scope.launch { snackbarHostState.showSnackbar("File no longer exists on device") }
                                         }
                                     },
                                     onSave = {
-                                        val f = File(doc.filePath)
-                                        if (f.exists()) {
+                                        val f = if (doc.filePath.isNotBlank()) File(doc.filePath) else null
+                                        if (f != null && f.exists()) {
                                             filePendingSave = f
                                             saveFileLauncher.launch(f.name)
                                         } else {
-                                            scope.launch { snackbarHostState.showSnackbar("File no longer exists on device") }
+                                            scope.launch { snackbarHostState.showSnackbar("No saved file attached to this entry") }
                                         }
                                     },
                                     onToggleFavorite = { viewModel.toggleDocumentFavorite(doc) }
@@ -644,6 +668,10 @@ fun HomeScreen(
                             viewModel.loadPdfForReorganizationFromUri(uri)
                             viewModel.setMode(ConversionMode.PDF_ORGANIZER)
                             onNavigateToReorganizer()
+                        },
+                        onAnyFilePicked = { uri ->
+                            viewModel.inspectFileForHubFromUri(uri)
+                            onNavigateToConversionHub()
                         }
                     )
                 }
@@ -833,24 +861,34 @@ fun HomeScreen(
                 items(recentDocs, key = { "recent_${it.id}" }) { doc ->
                     RecentFileItem(
                         doc = doc,
-                        onOpen = { onNavigateToViewer(doc.filePath) },
+                        onOpen = {
+                            if (doc.filePath.isNotBlank() && File(doc.filePath).exists()) {
+                                onNavigateToViewer(doc.filePath)
+                            } else if (!doc.textPayload.isNullOrBlank() && doc.textPayload.startsWith("http", true)) {
+                                FileActionsHelper.openUrlInBrowser(context, doc.textPayload)
+                            } else {
+                                onNavigateToHistory()
+                            }
+                        },
                         onShare = {
-                            val f = File(doc.filePath)
-                            if (f.exists()) {
+                            val f = if (doc.filePath.isNotBlank()) File(doc.filePath) else null
+                            if (f != null && f.exists()) {
                                 FileActionsHelper.shareFile(context, f).onFailure {
                                     scope.launch { snackbarHostState.showSnackbar(it.message ?: "Unable to share file") }
                                 }
+                            } else if (!doc.textPayload.isNullOrBlank()) {
+                                FileActionsHelper.shareText(context, doc.textPayload, doc.title)
                             } else {
                                 scope.launch { snackbarHostState.showSnackbar("File no longer exists on device") }
                             }
                         },
                         onSave = {
-                            val f = File(doc.filePath)
-                            if (f.exists()) {
+                            val f = if (doc.filePath.isNotBlank()) File(doc.filePath) else null
+                            if (f != null && f.exists()) {
                                 filePendingSave = f
                                 saveFileLauncher.launch(f.name)
                             } else {
-                                scope.launch { snackbarHostState.showSnackbar("File no longer exists on device") }
+                                scope.launch { snackbarHostState.showSnackbar("No saved file attached to this entry") }
                             }
                         },
                         onToggleFavorite = { viewModel.toggleDocumentFavorite(doc) }
@@ -873,14 +911,28 @@ fun HomeScreen(
 }
 
 @Composable
+private fun resolveToolColors(role: ToolAccentRole): Pair<Color, Color> {
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
+    return when (role) {
+        ToolAccentRole.PRIMARY -> cs.primaryContainer to cs.onPrimaryContainer
+        ToolAccentRole.SECONDARY -> cs.secondaryContainer to cs.onSecondaryContainer
+        ToolAccentRole.TERTIARY -> cs.tertiaryContainer to cs.onTertiaryContainer
+        ToolAccentRole.SUCCESS -> ext.successContainer to ext.onSuccessContainer
+        ToolAccentRole.WARNING -> ext.warningContainer to ext.onWarningContainer
+    }
+}
+
+@Composable
 private fun FavoriteToolPillCard(tool: UtilityToolItem) {
+    val (containerBg, containerFg) = resolveToolColors(tool.accentRole)
     Surface(
         modifier = Modifier
             .width(156.dp)
             .clip(RoundedCornerShape(18.dp))
             .clickable { tool.onClick() },
-        color = tool.accentColor.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, tool.accentColor.copy(alpha = 0.3f)),
+        color = containerBg.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = RoundedCornerShape(18.dp)
     ) {
         Row(
@@ -891,13 +943,13 @@ private fun FavoriteToolPillCard(tool: UtilityToolItem) {
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(tool.accentColor),
+                    .background(containerBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = tool.icon,
                     contentDescription = tool.title,
-                    tint = Color.White,
+                    tint = containerFg,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -928,6 +980,7 @@ private fun UtilityGridToolCard(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val (containerBg, containerFg) = resolveToolColors(tool.accentRole)
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
@@ -952,13 +1005,13 @@ private fun UtilityGridToolCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(tool.accentColor.copy(alpha = 0.14f)),
+                        .background(containerBg),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = tool.icon,
                         contentDescription = tool.title,
-                        tint = tool.accentColor,
+                        tint = containerFg,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -966,13 +1019,13 @@ private fun UtilityGridToolCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (tool.badge != null) {
                         Surface(
-                            color = tool.accentColor.copy(alpha = 0.12f),
+                            color = containerBg.copy(alpha = 0.7f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = tool.badge,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = tool.accentColor,
+                                color = containerFg,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -987,7 +1040,7 @@ private fun UtilityGridToolCard(
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                             contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                            tint = if (isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isFavorite) MaterialTheme.extendedColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1113,7 +1166,7 @@ fun RecentFileItem(
                 Icon(
                     imageVector = if (doc.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                     contentDescription = if (doc.isFavorite) "Unfavorite file" else "Favorite file",
-                    tint = if (doc.isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (doc.isFavorite) MaterialTheme.extendedColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
             }

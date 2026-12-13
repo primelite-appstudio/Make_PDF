@@ -31,19 +31,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.extendedColors
 import com.example.util.FileActionsHelper
 import java.io.File
 
 @Composable
 fun OutputFileActionsCard(
     file: File,
-    title: String = "Ready to Use",
+    title: String = "Success",
     subtitle: String? = null,
     onOpen: () -> Unit,
     onMessage: (String) -> Unit,
@@ -51,6 +51,7 @@ fun OutputFileActionsCard(
 ) {
     val context = LocalContext.current
     val mimeType = FileActionsHelper.getMimeType(file)
+    val extended = MaterialTheme.extendedColors
 
     val saveAsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(mimeType)
@@ -70,7 +71,9 @@ fun OutputFileActionsCard(
             .fillMaxWidth()
             .testTag("output_file_actions_card"),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+        ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
     ) {
         Column(
@@ -82,14 +85,14 @@ fun OutputFileActionsCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFF10B981),
+                    color = extended.success,
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = Color.White,
+                            contentDescription = "Verified",
+                            tint = extended.onSuccess,
                             modifier = Modifier.size(20.dp)
                         )
                     }

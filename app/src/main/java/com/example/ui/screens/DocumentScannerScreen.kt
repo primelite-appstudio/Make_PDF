@@ -31,7 +31,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.ui.components.OutputFileActionsCard
+import com.example.ui.theme.extendedColors
 import com.example.viewmodel.PdfViewModel
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
@@ -85,7 +85,7 @@ fun DocumentScannerScreen(
     viewModel: PdfViewModel,
     onBack: () -> Unit,
     onNavigateToViewer: (String) -> Unit,
-    onNavigateToPdfToTxt: () -> Unit,
+    onNavigateToConversionHub: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -239,7 +239,7 @@ fun DocumentScannerScreen(
                                 Icon(
                                     imageVector = Icons.Default.DocumentScanner,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(30.dp)
                                 )
                             }
@@ -268,7 +268,7 @@ fun DocumentScannerScreen(
                             if (isProcessing) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onPrimary,
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -434,13 +434,13 @@ fun DocumentScannerScreen(
                                                 .clip(RoundedCornerShape(12.dp))
                                         )
                                         Surface(
-                                            color = Color.Black.copy(alpha = 0.65f),
+                                            color = MaterialTheme.extendedColors.overlayScrim,
                                             shape = RoundedCornerShape(bottomEnd = 8.dp),
                                             modifier = Modifier.align(Alignment.TopStart)
                                         ) {
                                             Text(
                                                 text = "P${idx + 1}",
-                                                color = Color.White,
+                                                color = MaterialTheme.extendedColors.onOverlayScrim,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
@@ -455,7 +455,8 @@ fun DocumentScannerScreen(
                 item {
                     OutputFileActionsCard(
                         file = pdfFile,
-                        title = "Scanned PDF Saved",
+                        title = "Success",
+                        subtitle = "${pdfFile.name} • Verified PDF scan",
                         onOpen = { onNavigateToViewer(pdfFile.absolutePath) },
                         onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                     )
@@ -464,17 +465,17 @@ fun DocumentScannerScreen(
                 item {
                     OutlinedButton(
                         onClick = {
-                            viewModel.setPdfToTxtSourceFile(pdfFile)
-                            onNavigateToPdfToTxt()
+                            viewModel.inspectFileForHubFromFile(pdfFile)
+                            onNavigateToConversionHub()
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("scan_to_txt_button"),
+                            .testTag("scan_to_hub_button"),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Extract Text from Scanned PDF (PDF to TXT)")
+                        Text("Convert Scanned PDF (Conversion Hub)")
                     }
                 }
             }

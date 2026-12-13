@@ -49,7 +49,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -164,7 +163,7 @@ fun PageReorganizerScreen(
                         if (isProcessing) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onPrimary,
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -230,7 +229,7 @@ fun PageReorganizerScreen(
                         item {
                             OutputFileActionsCard(
                                 file = outFile,
-                                title = "Reorganized PDF Saved",
+                                title = "Success",
                                 subtitle = "${outFile.name} • ${lastExported!!.pageCount} page(s) • ${lastExported!!.fileSizeFormatted}",
                                 onOpen = { onNavigateToViewer(outFile.absolutePath) },
                                 onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }

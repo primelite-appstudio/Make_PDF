@@ -112,7 +112,7 @@ fun FormatToolbar(
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(
                                     width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                     shape = RoundedCornerShape(8.dp)
                                 )
                                 .clickable {
@@ -125,23 +125,24 @@ fun FormatToolbar(
                                     )
                                 }
                                 .testTag("paper_style_$name"),
-                            color = try { Color(android.graphics.Color.parseColor(hex)) } catch (e: Exception) { Color.White }
+                            color = try { Color(android.graphics.Color.parseColor(hex)) } catch (e: Exception) { MaterialTheme.colorScheme.surface }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val swatchTextColor = try { Color(android.graphics.Color.parseColor(textHex)) } catch (e: Exception) { MaterialTheme.colorScheme.onSurface }
                                 Box(
                                     modifier = Modifier
                                         .size(12.dp)
                                         .clip(CircleShape)
-                                        .background(if (hex == "#FFFFFF" || hex.startsWith("#F")) Color.DarkGray else Color.White)
+                                        .background(swatchTextColor)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = name,
                                     fontSize = 12.sp,
-                                    color = try { Color(android.graphics.Color.parseColor(textHex)) } catch (e: Exception) { Color.Black },
+                                    color = swatchTextColor,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -380,7 +381,7 @@ fun FormatToolbar(
                                         text = label,
                                         fontSize = 10.sp,
                                         fontWeight = if (options.watermarkFontSize == size) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (options.watermarkFontSize == size) MaterialTheme.colorScheme.primary else Color.Gray,
+                                        color = if (options.watermarkFontSize == size) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
                                             .clickable { onOptionsChange(options.copy(watermarkFontSize = size)) }
@@ -452,7 +453,7 @@ fun FormatToolbar(
                         ) {
                             watermarkColors.forEach { (colorHex, colorName) ->
                                 val isSelected = options.watermarkColorHex.equals(colorHex, ignoreCase = true)
-                                val color = try { Color(android.graphics.Color.parseColor(colorHex)) } catch (e: Exception) { Color.Red }
+                                val color = try { Color(android.graphics.Color.parseColor(colorHex)) } catch (e: Exception) { MaterialTheme.colorScheme.error }
                                 Box(
                                     modifier = Modifier
                                         .size(32.dp)
@@ -460,7 +461,7 @@ fun FormatToolbar(
                                         .background(color)
                                         .border(
                                             width = if (isSelected) 3.dp else 1.dp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                             shape = CircleShape
                                         )
                                         .clickable {
@@ -473,7 +474,7 @@ fun FormatToolbar(
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = colorName,
-                                            tint = Color.White,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }

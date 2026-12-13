@@ -68,7 +68,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -83,6 +82,7 @@ import com.example.data.model.BatchFileItem
 import com.example.data.model.BatchItemStatus
 import com.example.data.model.BatchOperationType
 import com.example.data.model.ConvertedDocument
+import com.example.ui.theme.extendedColors
 import com.example.util.FileActionsHelper
 import com.example.util.FormatConverter
 import com.example.viewmodel.PdfViewModel
@@ -168,12 +168,12 @@ fun BatchProcessingScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFFF7F2FA)
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = Color(0xFFF7F2FA)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         LazyColumn(
             modifier = modifier
@@ -189,7 +189,7 @@ fun BatchProcessingScreen(
                 Text(
                     text = "1. Select Batch Mode",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF1C1B1F)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -203,12 +203,12 @@ fun BatchProcessingScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .border(
                                     width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) Color(0xFF6750A4) else Color(0xFFE7E0EC),
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                     shape = RoundedCornerShape(16.dp)
                                 )
                                 .clickable { viewModel.setBatchOperation(op) }
                                 .testTag("batch_mode_${op.name.lowercase()}"),
-                            color = if (isSelected) Color(0xFFEADDFF) else Color.White,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(16.dp)
                         ) {
                             Row(
@@ -218,7 +218,7 @@ fun BatchProcessingScreen(
                                 Icon(
                                     imageVector = getOperationIcon(op),
                                     contentDescription = null,
-                                    tint = if (isSelected) Color(0xFF21005D) else Color(0xFF6750A4),
+                                    tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -226,7 +226,7 @@ fun BatchProcessingScreen(
                                     Text(
                                         text = op.label,
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isSelected) Color(0xFF21005D) else Color(0xFF1C1B1F)
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
@@ -245,14 +245,14 @@ fun BatchProcessingScreen(
                     Text(
                         text = "2. Batch Queue (${queue.size} files)",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF1C1B1F)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
 
                     if (queue.isNotEmpty()) {
                         Text(
                             text = "Clear All",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF8C1D18),
+                            color = MaterialTheme.colorScheme.error,
                             modifier = Modifier
                                 .clickable { viewModel.clearBatchQueue() }
                                 .padding(4.dp)
@@ -307,7 +307,7 @@ fun BatchProcessingScreen(
                                 .height(48.dp)
                                 .testTag("add_more_batch_files_button"),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF6750A4))
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                         ) {
                             Icon(imageVector = Icons.Default.Add, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -326,7 +326,7 @@ fun BatchProcessingScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color.White)
+                            .background(MaterialTheme.colorScheme.surface)
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -336,7 +336,7 @@ fun BatchProcessingScreen(
                         Text(
                             text = "Processing Batch: $completed of $total completed",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF1C1B1F)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -346,8 +346,8 @@ fun BatchProcessingScreen(
                                 .fillMaxWidth()
                                 .height(8.dp)
                                 .clip(CircleShape),
-                            color = Color(0xFF6750A4),
-                            trackColor = Color(0xFFEADDFF)
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.primaryContainer
                         )
                     }
                 } else {
@@ -359,8 +359,8 @@ fun BatchProcessingScreen(
                             .height(56.dp)
                             .testTag("start_batch_conversion_button"),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF6750A4),
-                            contentColor = Color.White
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         shape = RoundedCornerShape(18.dp)
                     ) {
@@ -386,11 +386,12 @@ fun BatchProcessingScreen(
                     enter = fadeIn(),
                     exit = fadeOut()
                 ) {
+                    val extColors = MaterialTheme.extendedColors
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(24.dp)),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(24.dp)
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
@@ -399,13 +400,13 @@ fun BatchProcessingScreen(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF10B981)),
+                                        .background(extColors.success),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = extColors.onSuccess,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -414,14 +415,14 @@ fun BatchProcessingScreen(
 
                                 Column {
                                     Text(
-                                        text = "Batch Process Finished!",
+                                        text = "Success",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF1C1B1F)
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "${completedFiles.size} output files saved to device storage",
+                                        text = "${completedFiles.size} verified output file(s) ready",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF49454F)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -438,8 +439,8 @@ fun BatchProcessingScreen(
                                         .weight(1f)
                                         .testTag("batch_preview_first_button"),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF6750A4),
-                                        contentColor = Color.White
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
                                     ),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
@@ -458,7 +459,7 @@ fun BatchProcessingScreen(
                                         .weight(1f)
                                         .testTag("batch_share_all_button"),
                                     shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF6750A4))
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Share,
@@ -490,7 +491,7 @@ fun BatchProcessingScreen(
                                         .weight(1f)
                                         .testTag("batch_save_all_button"),
                                     shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF6750A4))
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Save,
@@ -524,11 +525,11 @@ private fun EmptyQueueCard(
             .clip(RoundedCornerShape(24.dp))
             .border(
                 width = 2.dp,
-                color = Color(0xFF6750A4).copy(alpha = 0.3f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
                 shape = RoundedCornerShape(24.dp)
             )
             .clickable { onAddFiles() },
-        color = Color(0xFFEADDFF),
+        color = MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(24.dp)
     ) {
         Column(
@@ -539,13 +540,13 @@ private fun EmptyQueueCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF6750A4)),
+                    .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.FileUpload,
                     contentDescription = "Upload Files",
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -555,13 +556,13 @@ private fun EmptyQueueCard(
             Text(
                 text = "Tap to select multiple files",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF21005D)
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
 
             Text(
                 text = "Add multiple files to queue for ${operation.label.lowercase()}",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF21005D).copy(alpha = 0.8f),
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center
             )
 
@@ -571,8 +572,8 @@ private fun EmptyQueueCard(
                 Button(
                     onClick = { onAddRecentFiles(recentDocuments.take(5)) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF6750A4),
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -594,11 +595,13 @@ private fun BatchItemCard(
     onShare: () -> Unit,
     onSave: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
+    val extColors = MaterialTheme.extendedColors
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp)),
-        color = Color.White,
+        color = cs.surface,
         shape = RoundedCornerShape(16.dp)
     ) {
         Row(
@@ -614,10 +617,10 @@ private fun BatchItemCard(
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         when (item.status) {
-                            BatchItemStatus.PENDING -> Color(0xFFF3EDF7)
-                            BatchItemStatus.PROCESSING -> Color(0xFFEADDFF)
-                            BatchItemStatus.COMPLETED -> Color(0xFFD1E7DD)
-                            BatchItemStatus.FAILED -> Color(0xFFFFDADA)
+                            BatchItemStatus.PENDING -> cs.surfaceVariant
+                            BatchItemStatus.PROCESSING -> cs.primaryContainer
+                            BatchItemStatus.COMPLETED -> extColors.successContainer
+                            BatchItemStatus.FAILED -> cs.errorContainer
                         }
                     ),
                 contentAlignment = Alignment.Center
@@ -626,22 +629,22 @@ private fun BatchItemCard(
                     BatchItemStatus.PENDING -> Icon(
                         imageVector = Icons.Default.Description,
                         contentDescription = null,
-                        tint = Color(0xFF6750A4)
+                        tint = cs.primary
                     )
                     BatchItemStatus.PROCESSING -> CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp,
-                        color = Color(0xFF6750A4)
+                        color = cs.primary
                     )
                     BatchItemStatus.COMPLETED -> Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = Color(0xFF10B981)
+                        tint = extColors.success
                     )
                     BatchItemStatus.FAILED -> Icon(
                         imageVector = Icons.Default.Error,
                         contentDescription = null,
-                        tint = Color(0xFF8C1D18)
+                        tint = cs.error
                     )
                 }
             }
@@ -652,7 +655,7 @@ private fun BatchItemCard(
                 Text(
                     text = item.name,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF1C1B1F),
+                    color = cs.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -661,7 +664,7 @@ private fun BatchItemCard(
                     Text(
                         text = formatBytes(item.sizeBytes),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF49454F)
+                        color = cs.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -670,9 +673,9 @@ private fun BatchItemCard(
                             fontWeight = if (item.status == BatchItemStatus.COMPLETED) FontWeight.Bold else FontWeight.Normal
                         ),
                         color = when (item.status) {
-                            BatchItemStatus.COMPLETED -> Color(0xFF10B981)
-                            BatchItemStatus.FAILED -> Color(0xFF8C1D18)
-                            else -> Color(0xFF49454F)
+                            BatchItemStatus.COMPLETED -> extColors.success
+                            BatchItemStatus.FAILED -> cs.error
+                            else -> cs.onSurfaceVariant
                         }
                     )
                 }
@@ -683,7 +686,7 @@ private fun BatchItemCard(
                     Icon(
                         imageVector = Icons.Default.Visibility,
                         contentDescription = "Open",
-                        tint = Color(0xFF6750A4),
+                        tint = cs.primary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -691,7 +694,7 @@ private fun BatchItemCard(
                     Icon(
                         imageVector = Icons.Default.Share,
                         contentDescription = "Share",
-                        tint = Color(0xFF49454F),
+                        tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -699,7 +702,7 @@ private fun BatchItemCard(
                     Icon(
                         imageVector = Icons.Default.Save,
                         contentDescription = "Save",
-                        tint = Color(0xFF49454F),
+                        tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -709,7 +712,7 @@ private fun BatchItemCard(
                 Icon(
                     imageVector = Icons.Default.Clear,
                     contentDescription = "Remove",
-                    tint = Color(0xFF49454F)
+                    tint = cs.onSurfaceVariant
                 )
             }
         }

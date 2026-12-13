@@ -11,7 +11,7 @@ import com.example.data.model.ShortenedUrlEntity
 
 @Database(
     entities = [ConvertedDocument::class, ShortenedUrlEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,6 +38,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE converted_documents ADD COLUMN taskType TEXT NOT NULL DEFAULT 'CONVERSION'")
+                db.execSQL("ALTER TABLE converted_documents ADD COLUMN resultSummary TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE converted_documents ADD COLUMN textPayload TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -45,7 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "pdf_converter_db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

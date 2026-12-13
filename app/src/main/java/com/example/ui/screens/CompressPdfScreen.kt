@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ConvertedDocument
+import com.example.ui.theme.extendedColors
 import com.example.util.CompressionLevel
 import com.example.util.FileActionsHelper
 import com.example.viewmodel.PdfViewModel
@@ -157,12 +158,12 @@ fun CompressPdfScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFFF7F2FA)
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = Color(0xFFF7F2FA)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         LazyColumn(
             modifier = modifier
@@ -178,7 +179,7 @@ fun CompressPdfScreen(
                 Text(
                     text = "1. Select Document",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF1C1B1F)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -209,17 +210,18 @@ fun CompressPdfScreen(
                 Text(
                     text = "2. Select Compression Level",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF1C1B1F)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
+                val cs = MaterialTheme.colorScheme
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     CompressionLevelOptionCard(
                         level = CompressionLevel.EXTREME,
                         isSelected = selectedLevel == CompressionLevel.EXTREME,
-                        containerColor = if (selectedLevel == CompressionLevel.EXTREME) Color(0xFFFFDADA) else Color.White,
-                        contentColor = if (selectedLevel == CompressionLevel.EXTREME) Color(0xFF410002) else Color(0xFF1C1B1F),
-                        badgeColor = Color(0xFF8C1D18),
+                        containerColor = if (selectedLevel == CompressionLevel.EXTREME) cs.errorContainer else cs.surface,
+                        contentColor = if (selectedLevel == CompressionLevel.EXTREME) cs.onErrorContainer else cs.onSurface,
+                        badgeColor = cs.error,
                         badgeText = "Max Compression (-50% to -70%)",
                         onClick = { viewModel.setCompressionLevel(CompressionLevel.EXTREME) },
                         tag = "compression_level_extreme"
@@ -228,9 +230,9 @@ fun CompressPdfScreen(
                     CompressionLevelOptionCard(
                         level = CompressionLevel.RECOMMENDED,
                         isSelected = selectedLevel == CompressionLevel.RECOMMENDED,
-                        containerColor = if (selectedLevel == CompressionLevel.RECOMMENDED) Color(0xFFEADDFF) else Color.White,
-                        contentColor = if (selectedLevel == CompressionLevel.RECOMMENDED) Color(0xFF21005D) else Color(0xFF1C1B1F),
-                        badgeColor = Color(0xFF6750A4),
+                        containerColor = if (selectedLevel == CompressionLevel.RECOMMENDED) cs.primaryContainer else cs.surface,
+                        contentColor = if (selectedLevel == CompressionLevel.RECOMMENDED) cs.onPrimaryContainer else cs.onSurface,
+                        badgeColor = cs.primary,
                         badgeText = "Recommended (-30% to -50%)",
                         onClick = { viewModel.setCompressionLevel(CompressionLevel.RECOMMENDED) },
                         tag = "compression_level_recommended"
@@ -239,9 +241,9 @@ fun CompressPdfScreen(
                     CompressionLevelOptionCard(
                         level = CompressionLevel.LOW,
                         isSelected = selectedLevel == CompressionLevel.LOW,
-                        containerColor = if (selectedLevel == CompressionLevel.LOW) Color(0xFFD0E4FF) else Color.White,
-                        contentColor = if (selectedLevel == CompressionLevel.LOW) Color(0xFF001D35) else Color(0xFF1C1B1F),
-                        badgeColor = Color(0xFF0061A4),
+                        containerColor = if (selectedLevel == CompressionLevel.LOW) cs.secondaryContainer else cs.surface,
+                        contentColor = if (selectedLevel == CompressionLevel.LOW) cs.onSecondaryContainer else cs.onSurface,
+                        badgeColor = cs.secondary,
                         badgeText = "High Quality (-15% to -30%)",
                         onClick = { viewModel.setCompressionLevel(CompressionLevel.LOW) },
                         tag = "compression_level_low"
@@ -258,7 +260,7 @@ fun CompressPdfScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color.White)
+                            .background(MaterialTheme.colorScheme.surface)
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -268,7 +270,7 @@ fun CompressPdfScreen(
                         Text(
                             text = if (total > 0) "Compressing Page $current of $total..." else "Optimizing PDF Structure...",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFF1C1B1F)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -278,15 +280,15 @@ fun CompressPdfScreen(
                                 .fillMaxWidth()
                                 .height(8.dp)
                                 .clip(CircleShape),
-                            color = Color(0xFF6750A4),
-                            trackColor = Color(0xFFEADDFF)
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.primaryContainer
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
                             text = "${(progressFraction * 100).toInt()}% completed",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF49454F)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 } else {
@@ -298,8 +300,8 @@ fun CompressPdfScreen(
                             .height(56.dp)
                             .testTag("compress_pdf_now_button"),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF6750A4),
-                            contentColor = Color.White
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         shape = RoundedCornerShape(18.dp)
                     ) {
@@ -357,11 +359,11 @@ private fun SelectFileCard(
             .clip(RoundedCornerShape(24.dp))
             .border(
                 width = 2.dp,
-                color = Color(0xFF6750A4).copy(alpha = 0.3f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
                 shape = RoundedCornerShape(24.dp)
             )
             .clickable { onPickPdf() },
-        color = Color(0xFFEADDFF),
+        color = MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(24.dp)
     ) {
         Column(
@@ -372,13 +374,13 @@ private fun SelectFileCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF6750A4)),
+                    .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.FileUpload,
                     contentDescription = "Upload PDF",
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -388,13 +390,13 @@ private fun SelectFileCard(
             Text(
                 text = "Tap to choose a PDF file",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF21005D)
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
 
             Text(
                 text = "Pick any PDF from your device storage to compress",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF21005D).copy(alpha = 0.8f),
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center
             )
 
@@ -403,7 +405,7 @@ private fun SelectFileCard(
                 Text(
                     text = "Or choose from recent conversions:",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color(0xFF21005D)
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -415,7 +417,7 @@ private fun SelectFileCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSelectRecent(doc) },
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Row(
@@ -425,7 +427,7 @@ private fun SelectFileCard(
                                 Icon(
                                     imageVector = Icons.Default.Description,
                                     contentDescription = null,
-                                    tint = Color(0xFF6750A4),
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -433,7 +435,7 @@ private fun SelectFileCard(
                                     text = doc.title,
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
-                                    color = Color(0xFF1C1B1F)
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -454,7 +456,7 @@ private fun SelectedFileCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp)),
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp)
     ) {
         Row(
@@ -467,13 +469,13 @@ private fun SelectedFileCard(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFFFDADA)),
+                    .background(MaterialTheme.colorScheme.errorContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Description,
                     contentDescription = null,
-                    tint = Color(0xFF8C1D18),
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -484,20 +486,20 @@ private fun SelectedFileCard(
                 Text(
                     text = file.name,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF1C1B1F),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
-                        color = Color(0xFFF3EDF7),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
                             text = formatBytes(file.length()),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF6750A4),
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
@@ -508,7 +510,7 @@ private fun SelectedFileCard(
                 Icon(
                     imageVector = Icons.Default.FolderOpen,
                     contentDescription = "Change File",
-                    tint = Color(0xFF6750A4)
+                    tint = MaterialTheme.colorScheme.primary
                 )
             }
 
@@ -516,7 +518,7 @@ private fun SelectedFileCard(
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Remove File",
-                    tint = Color(0xFF49454F)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -560,14 +562,14 @@ private fun CompressionLevelOptionCard(
                 modifier = Modifier
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) badgeColor else Color(0xFFE7E0EC)),
+                    .background(if (isSelected) badgeColor else MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 if (isSelected) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -619,11 +621,12 @@ private fun CompressionResultCard(
     onShare: () -> Unit,
     onSave: () -> Unit
 ) {
+    val extColors = MaterialTheme.extendedColors
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp)),
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(24.dp)
     ) {
         Column(
@@ -636,13 +639,13 @@ private fun CompressionResultCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF10B981)),
+                        .background(extColors.success),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = extColors.onSuccess,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -651,14 +654,14 @@ private fun CompressionResultCard(
 
                 Column {
                     Text(
-                        text = "PDF Compression Complete!",
+                        text = "Success",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF1C1B1F)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${result.pageCount} pages processed",
+                        text = "PDF compressed • ${result.pageCount} pages processed",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF49454F)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -667,7 +670,7 @@ private fun CompressionResultCard(
 
             // Stat comparison box
             Surface(
-                color = Color(0xFFF7F2FA),
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -682,42 +685,42 @@ private fun CompressionResultCard(
                         Text(
                             text = "Original Size",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF49454F)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = formatBytes(result.originalSize),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF1C1B1F)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     Icon(
                         imageVector = Icons.Default.ArrowForward,
                         contentDescription = null,
-                        tint = Color(0xFF6750A4)
+                        tint = MaterialTheme.colorScheme.primary
                     )
 
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "Compressed Size",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF49454F)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = formatBytes(result.compressedSize),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF10B981)
+                            color = extColors.success
                         )
                     }
 
                     Surface(
-                        color = Color(0xFF10B981),
+                        color = extColors.success,
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
                             text = "-${result.reductionPercentage}%",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White,
+                            color = extColors.onSuccess,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
@@ -736,8 +739,8 @@ private fun CompressionResultCard(
                         .weight(1f)
                         .testTag("preview_compressed_pdf_button"),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF6750A4),
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -757,7 +760,7 @@ private fun CompressionResultCard(
                         .testTag("share_compressed_pdf_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFF6750A4)
+                        contentColor = MaterialTheme.colorScheme.primary
                     )
                 ) {
                     Icon(
@@ -776,7 +779,7 @@ private fun CompressionResultCard(
                         .testTag("save_compressed_pdf_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFF6750A4)
+                        contentColor = MaterialTheme.colorScheme.primary
                     )
                 ) {
                     Icon(

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Reorder
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -110,6 +111,8 @@ import com.example.data.model.RedactionRect
 import com.example.data.model.TextStamp
 import com.example.ui.components.OcrResultBottomSheet
 import com.example.ui.components.SignaturePadDialog
+import com.example.ui.theme.extendedColors
+import com.example.util.DocumentParsers
 import com.example.util.FileActionsHelper
 import com.example.util.PdfEngine
 import com.example.viewmodel.PdfViewModel
@@ -216,6 +219,25 @@ fun ViewerScreen(
                 } catch (e: Exception) {
                     textFileContent = "Error reading file: ${e.message}"
                 }
+            } else if (ext in listOf("docx", "odt", "rtf", "xlsx", "ods", "pptx", "odp")) {
+                // Office & OpenDocument preview
+                try {
+                    val docTitle = file.nameWithoutExtension.ifBlank { "Document" }
+                    val parsed = when (ext) {
+                        "docx" -> DocumentParsers.parseDocx(file, docTitle)
+                        "odt" -> DocumentParsers.parseOdt(file, docTitle)
+                        "rtf" -> DocumentParsers.parseRtf(file, docTitle)
+                        "xlsx" -> DocumentParsers.parseXlsx(file, docTitle)
+                        "ods" -> DocumentParsers.parseOds(file, docTitle)
+                        "pptx" -> DocumentParsers.parsePptx(file, docTitle)
+                        "odp" -> DocumentParsers.parseOdp(file, docTitle)
+                        else -> null
+                    }
+                    textFileContent = parsed?.asPlainText()?.ifBlank { "[Empty document]" }
+                        ?: "Unable to read $ext document."
+                } catch (e: Exception) {
+                    textFileContent = "Error reading $ext file: ${e.message}"
+                }
             } else {
                 // PDF rendering
                 try {
@@ -262,22 +284,23 @@ fun ViewerScreen(
                     }
                 },
                 actions = {
-                    if (isPdf && viewModel != null) {
-                        // 1. Convert to Top Formats (Word .docx, TXT, HTML, etc.)
+                    if (viewModel != null && file.exists()) {
+                        // 1. Convert via Conversion Hub
                         IconButton(
                             onClick = {
-                                viewModel.setExportPdfFile(file)
+                                viewModel.inspectFileForHubFromFile(file)
                                 onNavigateToConverter()
                             },
                             modifier = Modifier.testTag("viewer_convert_formats_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Article,
-                                contentDescription = "Convert PDF to Top Formats",
-                                tint = Color(0xFF2563EB)
+                                imageVector = Icons.Default.SwapHoriz,
+                                contentDescription = "Convert File Format",
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
-
+                    }
+                    if (isPdf && viewModel != null) {
                         // 2. Edit as Document (OCR to Text Editor)
                         IconButton(
                             onClick = {
@@ -305,7 +328,7 @@ fun ViewerScreen(
                             Icon(
                                 imageVector = Icons.Default.Reorder,
                                 contentDescription = "Reorganize & Manipulate Pages",
-                                tint = Color(0xFF0284C7)
+                                tint = MaterialTheme.colorScheme.secondary
                             )
                         }
 
@@ -317,7 +340,7 @@ fun ViewerScreen(
                             Icon(
                                 imageVector = Icons.Default.DocumentScanner,
                                 contentDescription = "OCR Scan Text",
-                                tint = Color(0xFF6750A4)
+                                tint = MaterialTheme.colorScheme.tertiary
                             )
                         }
                     }
@@ -344,7 +367,7 @@ fun ViewerScreen(
         bottomBar = {
             if (pages.isNotEmpty()) {
                 Surface(
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 12.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -358,7 +381,7 @@ fun ViewerScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFFF3EDF7))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -366,7 +389,7 @@ fun ViewerScreen(
                                 Text(
                                     text = if (annotationMode == AnnotationMode.FREEHAND_PEN) "Pen Ink:" else "Highlighter:",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFF1C1B1F)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
                                 val colorsToDisplay = if (annotationMode == AnnotationMode.FREEHAND_PEN) penColors else highlighterColors
@@ -381,7 +404,7 @@ fun ViewerScreen(
                                             .background(color)
                                             .border(
                                                 width = if (isSelected) 3.dp else 1.dp,
-                                                color = if (isSelected) Color(0xFF6750A4) else Color.LightGray,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                                 shape = CircleShape
                                             )
                                             .clickable {
@@ -397,7 +420,7 @@ fun ViewerScreen(
                                             Icon(
                                                 imageVector = Icons.Default.Check,
                                                 contentDescription = label,
-                                                tint = if (color == Color(0xFFFFEB3B) || color == Color(0xFF76FF03)) Color.Black else Color.White,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
                                                 modifier = Modifier.size(14.dp)
                                             )
                                         }
@@ -421,7 +444,7 @@ fun ViewerScreen(
                                     },
                                     modifier = Modifier
                                         .background(
-                                            if (annotationMode == AnnotationMode.FREEHAND_PEN) Color(0xFFE8DEF8) else Color.Transparent,
+                                            if (annotationMode == AnnotationMode.FREEHAND_PEN) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                                             CircleShape
                                         )
                                         .testTag("annotation_mode_pen")
@@ -436,7 +459,7 @@ fun ViewerScreen(
                                     },
                                     modifier = Modifier
                                         .background(
-                                            if (annotationMode == AnnotationMode.HIGHLIGHTER) Color(0xFFFFF9C4) else Color.Transparent,
+                                            if (annotationMode == AnnotationMode.HIGHLIGHTER) MaterialTheme.extendedColors.warningContainer else Color.Transparent,
                                             CircleShape
                                         )
                                         .testTag("annotation_mode_highlighter")
@@ -452,12 +475,12 @@ fun ViewerScreen(
                                     },
                                     modifier = Modifier
                                         .background(
-                                            if (annotationMode == AnnotationMode.TEXT_BOX) Color(0xFFE0F2FE) else Color.Transparent,
+                                            if (annotationMode == AnnotationMode.TEXT_BOX) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                                             CircleShape
                                         )
                                         .testTag("annotation_mode_text_box")
                                 ) {
-                                    Icon(Icons.Default.TextFields, contentDescription = "Insert Text Box / Mask", tint = Color(0xFF0284C7))
+                                    Icon(Icons.Default.TextFields, contentDescription = "Insert Text Box / Mask", tint = MaterialTheme.colorScheme.primary)
                                 }
 
                                 // Redaction Tool (Blackout / Whiteout)
@@ -467,12 +490,12 @@ fun ViewerScreen(
                                     },
                                     modifier = Modifier
                                         .background(
-                                            if (annotationMode == AnnotationMode.REDACT) Color(0xFFFFE4E6) else Color.Transparent,
+                                            if (annotationMode == AnnotationMode.REDACT) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
                                             CircleShape
                                         )
                                         .testTag("annotation_mode_redact")
                                 ) {
-                                    Icon(Icons.Default.VisibilityOff, contentDescription = "Redact Box Tool", tint = Color(0xFFE11D48))
+                                    Icon(Icons.Default.VisibilityOff, contentDescription = "Redact Box Tool", tint = MaterialTheme.colorScheme.error)
                                 }
 
                                 // Signature Tool
@@ -480,7 +503,7 @@ fun ViewerScreen(
                                     onClick = { showSignaturePad = true },
                                     modifier = Modifier.testTag("annotation_mode_signature")
                                 ) {
-                                    Icon(Icons.Default.Draw, contentDescription = "Electronic Signature", tint = Color(0xFF6750A4))
+                                    Icon(Icons.Default.Draw, contentDescription = "Electronic Signature", tint = MaterialTheme.colorScheme.primary)
                                 }
 
                                 // Eraser Tool
@@ -490,12 +513,12 @@ fun ViewerScreen(
                                     },
                                     modifier = Modifier
                                         .background(
-                                            if (annotationMode == AnnotationMode.ERASER) Color(0xFFFFD8E4) else Color.Transparent,
+                                            if (annotationMode == AnnotationMode.ERASER) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
                                             CircleShape
                                         )
                                         .testTag("annotation_mode_eraser")
                                 ) {
-                                    Icon(Icons.Default.AutoFixHigh, contentDescription = "Eraser Tool", tint = Color(0xFFB3261E))
+                                    Icon(Icons.Default.AutoFixHigh, contentDescription = "Eraser Tool", tint = MaterialTheme.colorScheme.error)
                                 }
                             }
 
@@ -505,8 +528,8 @@ fun ViewerScreen(
                                         viewModel.saveAnnotatedDocument(file, pageAnnotations.toMap())
                                     },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF6750A4),
-                                        contentColor = Color.White
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
                                     ),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.testTag("save_annotated_pdf_button")
@@ -536,12 +559,12 @@ fun ViewerScreen(
                 }
             }
         } else if (textFileContent != null) {
-            // TEXT PREVIEW (USER BRIEF REQUIREMENT: text preview when file is text)
+            // TEXT / OFFICE PREVIEW
             Column(
                 modifier = modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .background(Color(0xFFF8FAFC))
+                    .background(MaterialTheme.colorScheme.background)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -549,8 +572,8 @@ fun ViewerScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0))
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -559,9 +582,9 @@ fun ViewerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${textFileContent!!.split("\\s+".toRegex()).size} Words • ${textFileContent!!.length} Characters",
+                                text = "${textFileContent!!.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }.size} Words • ${textFileContent!!.length} Characters",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.Gray
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Button(
                                 onClick = {
@@ -586,7 +609,7 @@ fun ViewerScreen(
                                 fontSize = 14.sp,
                                 lineHeight = 22.sp
                             ),
-                            color = Color(0xFF0F172A)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -639,7 +662,7 @@ fun ViewerScreen(
                 modifier = modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .background(Color(0xFF0F172A)),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -650,7 +673,7 @@ fun ViewerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp)),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                     ) {
                         Column {
@@ -689,7 +712,7 @@ fun ViewerScreen(
                                             Text(
                                                 text = "Clear Page",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = Color(0xFFB3261E),
+                                                color = MaterialTheme.colorScheme.error,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(6.dp))
                                                     .clickable {
@@ -873,20 +896,20 @@ fun ViewerScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Mask / Whiteout Background", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
-                            Text("Covers existing text with clean white", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
-                        }
-                        Switch(
-                            checked = textBoxMaskBackground,
-                            onCheckedChange = { textBoxMaskBackground = it }
-                        )
-                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text("Mask / Whiteout Background", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
+                                            Text("Covers existing text with clean white", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Switch(
+                                            checked = textBoxMaskBackground,
+                                            onCheckedChange = { textBoxMaskBackground = it }
+                                        )
+                                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

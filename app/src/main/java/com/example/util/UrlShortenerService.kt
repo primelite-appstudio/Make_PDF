@@ -9,20 +9,25 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.io.IOException
-import java.net.SocketTimeoutException
 import java.net.URLEncoder
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 sealed class UrlShortenResult {
-    data class Success(val originalUrl: String, val shortUrl: String) : UrlShortenResult()
+    data class Success(
+        val originalUrl: String,
+        val shortUrl: String,
+        val provider: String = "is.gd"
+    ) : UrlShortenResult()
+
     data class Error(val message: String) : UrlShortenResult()
 }
 
 object UrlShortenerService {
 
-    private val client: OkHttpClient by lazy {
+    const val NETWORK_ERROR_MESSAGE =
+        "Network error: Couldn't reach the server. Check your network settings, make sure you have an active data plan, or contact your service provider."
+
+    private val defaultClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
@@ -60,67 +65,88 @@ object UrlShortenerService {
         }
     }
 
-    suspend fun shortenUrl(context: Context, rawInput: String): UrlShortenResult = withContext(Dispatchers.IO) {
+    suspend fun shortenUrl(
+        context: Context,
+        rawInput: String
+    ): UrlShortenResult = shortenUrlWithEndpoints(
+        rawInput = rawInput,
+        isOnlineCheck = { isOnline(context) },
+        httpClient = defaultClient
+    )
+
+    suspend fun shortenUrlWithEndpoints(
+        rawInput: String,
+        isOnlineCheck: () -> Boolean,
+        httpClient: OkHttpClient = defaultClient,
+        primaryEndpoint: String = "https://is.gd/create.php",
+        fallbackEndpoint: String = "https://v.gd/create.php"
+    ): UrlShortenResult = withContext(Dispatchers.IO) {
         val normalizedUrl = normalizeAndValidateUrl(rawInput)
             ?: return@withContext UrlShortenResult.Error(
                 "Please enter a valid web URL (e.g. https://example.com/page)."
             )
 
-        if (!isOnline(context)) {
-            return@withContext UrlShortenResult.Error(
-                "You appear to be offline. Connect to the internet to shorten URLs."
+        if (!isOnlineCheck()) {
+            return@withContext UrlShortenResult.Error(NETWORK_ERROR_MESSAGE)
+        }
+
+        val encodedUrl = URLEncoder.encode(normalizedUrl, "UTF-8")
+
+        // Attempt 1: is.gd
+        val primaryShort = executeShortenRequest(
+            httpClient = httpClient,
+            requestUrl = "$primaryEndpoint?format=json&url=$encodedUrl"
+        )
+        if (!primaryShort.isNullOrBlank()) {
+            return@withContext UrlShortenResult.Success(
+                originalUrl = normalizedUrl,
+                shortUrl = primaryShort,
+                provider = "is.gd"
             )
         }
 
-        try {
-            val encodedUrl = URLEncoder.encode(normalizedUrl, "UTF-8")
-            val endpoint = "https://is.gd/create.php?format=json&url=$encodedUrl"
+        // Retry once with v.gd before surfacing error
+        val fallbackShort = executeShortenRequest(
+            httpClient = httpClient,
+            requestUrl = "$fallbackEndpoint?format=json&url=$encodedUrl"
+        )
+        if (!fallbackShort.isNullOrBlank()) {
+            return@withContext UrlShortenResult.Success(
+                originalUrl = normalizedUrl,
+                shortUrl = fallbackShort,
+                provider = "v.gd"
+            )
+        }
 
+        UrlShortenResult.Error(NETWORK_ERROR_MESSAGE)
+    }
+
+    private fun executeShortenRequest(
+        httpClient: OkHttpClient,
+        requestUrl: String
+    ): String? {
+        return try {
             val request = Request.Builder()
-                .url(endpoint)
+                .url(requestUrl)
                 .get()
                 .header("Accept", "application/json")
                 .build()
 
-            client.newCall(request).execute().use { response ->
+            httpClient.newCall(request).execute().use { response ->
                 val bodyStr = response.body?.string().orEmpty()
-
-                if (bodyStr.isNotBlank()) {
-                    try {
-                        val json = JSONObject(bodyStr)
-                        if (json.has("shorturl")) {
-                            val shortUrl = json.getString("shorturl")
-                            if (shortUrl.isNotBlank()) {
-                                return@withContext UrlShortenResult.Success(normalizedUrl, shortUrl)
-                            }
-                        }
-                        if (json.has("errormessage")) {
-                            val err = json.getString("errormessage")
-                            return@withContext UrlShortenResult.Error(
-                                err.ifBlank { "is.gd rejected this URL." }
-                            )
-                        }
-                    } catch (_: Exception) {
-                        // Fall through to HTTP status check
-                    }
+                if (!response.isSuccessful || bodyStr.isBlank()) {
+                    return null
                 }
-
-                if (!response.isSuccessful) {
-                    return@withContext UrlShortenResult.Error(
-                        "Server returned error ${response.code}. Please try again."
-                    )
+                val json = JSONObject(bodyStr)
+                val shortUrl = json.optString("shorturl", "").trim()
+                if (shortUrl.isNotBlank() && (shortUrl.startsWith("http://") || shortUrl.startsWith("https://"))) {
+                    shortUrl
+                } else {
+                    null
                 }
-
-                UrlShortenResult.Error("Unexpected response from is.gd. Please try again.")
             }
-        } catch (e: UnknownHostException) {
-            UrlShortenResult.Error("Cannot reach is.gd. Check your internet connection.")
-        } catch (e: SocketTimeoutException) {
-            UrlShortenResult.Error("Request timed out while contacting is.gd. Please retry.")
-        } catch (e: IOException) {
-            UrlShortenResult.Error("Network error: ${e.message ?: "Unable to connect"}")
-        } catch (e: Exception) {
-            UrlShortenResult.Error("Failed to shorten URL: ${e.message ?: "Unknown error"}")
+        } catch (_: Exception) {
+            null
         }
     }
 }
